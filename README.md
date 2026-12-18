@@ -216,7 +216,8 @@ bash packaging/windows/build_windows.sh   # cross-builds the Windows folder (cla
   chalk3422 (font atlas). The port would not be in English without them.
 - **The Chinese translation** (patch 1.7): **[\_\_\_不能说的秘密\_\_\_](https://space.bilibili.com/479464750)** (bilibili)
   ([project page](https://www.bilibili.com/video/BV1R4smziEGh)). Its in-program text is applied as a text patch
-  over the Japanese executable (`engine/chinese/kenzan_cn.txt`).
+  over the Japanese executable (`engine/chinese/kenzan_cn.txt`), with the translator's kind permission. The patch itself is not bundled: download it
+  from the project page; the launcher installs it.
 - **Pakundo**: the RPCS3 patches *Framerate - Core: 60 FPS / 120 FPS* and *Framerate - Minigames* for this game,
   which the port applies to the game's code before recompiling it; and the *Gameplay cheats* of
   [KenzanPatches](https://github.com/CptPakundo/KenzanPatches) (MIT), built in as switches on the in-game

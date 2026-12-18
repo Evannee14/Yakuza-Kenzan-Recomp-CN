@@ -860,6 +860,7 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
                     1.7 (its .rar) or its extracted folder; it is installed beside the game (about 3.4 GB)."))
                     .color(TEXT).size(14.0));
                 path_row(ui, "Chinese translation", "The patch archive (.rar, .7z or .zip), or its folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
+                ui.hyperlink_to(RichText::new(tr("Get the Chinese translation patch from the translator's page →")).size(14.0), CN_PROJECT_URL);
                 let ok = !running && !app.cn_path.trim().is_empty();
                 if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Add the Chinese translation")).size(15.0))).clicked() {
                     let p: install::Shared = Default::default();
@@ -1177,6 +1178,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
             }
             lang::Lang::Cn => {
                 path_row(ui, "Chinese translation", "The Chinese translation patch 1.7 (.rar, .7z or .zip), or the extracted folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
+                ui.hyperlink_to(RichText::new(tr("Get the Chinese translation patch from the translator's page →")).size(14.0), CN_PROJECT_URL);
             }
             lang::Lang::Jp => {
                 ui.label(RichText::new(tr("No translation: the Japanese original. A translation can be added later from Home.")).color(MUTED).size(14.0));

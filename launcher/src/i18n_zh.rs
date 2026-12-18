@@ -133,6 +133,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Chinese translation", "中文汉化"),
     ("The patch archive (.rar, .7z or .zip), or its folder with USRDIR.", "补丁压缩包（.rar、.7z 或 .zip），或包含 USRDIR 的文件夹。"),
     ("Add the Chinese translation", "添加中文汉化"),
+    ("Get the Chinese translation patch from the translator's page →", "前往汉化作者的页面下载中文汉化补丁 →"),
     ("Error: {}", "错误：{}"),
     ("Do not close the launcher meanwhile.", "期间请不要关闭启动器。"),
     ("The Chinese translation is installed.", "中文汉化已安装。"),
