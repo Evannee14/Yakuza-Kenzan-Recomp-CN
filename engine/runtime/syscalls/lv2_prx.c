@@ -23,6 +23,7 @@
  */
 #include "lv2_syscall_table.h"
 #include "../prx/prx_loader.h"
+#include "../prx/text_patch.h"
 #include "../../include/ps3emu/error_codes.h"
 #include "../platform/win32_compat.h"
 #include <stdio.h>
@@ -107,7 +108,8 @@ static int64_t prx_load(uint32_t path_ea, uint64_t flags)
     p->state  = ST_INITIALIZED;
     p->m      = m;
     snprintf(p->path, sizeof p->path, "%s", path);
-    if (m) prx_place_module(&m->mod, reg_fn);
+    if (m && prx_place_module(&m->mod, reg_fn))
+        ps3_text_patch_apply_module(m->file, m->mod.base);   /* PS3_TEXT_PATCH: a translation's text */
     const uint32_t id = p->id;
     ReleaseSRWLockExclusive(&s_lock);
     fprintf(stderr, "[lv2_prx] %s module \"%s\" (id=0x%X)\n", m ? "loaded" : "HLE", path, id);
