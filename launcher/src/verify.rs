@@ -53,8 +53,14 @@ fn entries() -> Vec<Entry<'static>> {
         .collect()
 }
 
+/// The disc's files by lower-case USRDIR path: (size, SHA-1 prefix). The Chinese install leaves
+/// out the files its patch ships unchanged (install::make_chinese).
+pub(crate) fn disc_index() -> std::collections::HashMap<String, (u64, &'static str)> {
+    entries().into_iter().map(|e| (e.rel.to_lowercase(), (e.size_jp, e.sha_jp))).collect()
+}
+
 /// SHA-1 of a file as 16 hex digits (the manifest's prefix); `done` gets the bytes read.
-fn sha16(p: &Path, done: &mut dyn FnMut(u64)) -> Option<String> {
+pub(crate) fn sha16(p: &Path, done: &mut dyn FnMut(u64)) -> Option<String> {
     let mut f = fs::File::open(p).ok()?;
     let mut h = sha1_smol::Sha1::new();
     let mut buf = vec![0u8; 1 << 20];

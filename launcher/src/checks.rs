@@ -60,8 +60,11 @@ pub fn port(lay: &crate::layout::Layout, fps: &str) -> Status {
         return Status { ok: false, text: "Port not found (KenzanRecomp)".into() };
     }
     let lang = crate::lang::get(&lay.data);
-    if lang == crate::lang::Lang::Jp && !crate::lang::jp_ready(lay) {
+    if lang != crate::lang::Lang::En && !crate::lang::jp_ready(lay) {
         return Status { ok: false, text: "The package's Japanese files are missing".into() };
+    }
+    if lang == crate::lang::Lang::Cn && !crate::lang::cn_patch_file(lay).is_file() {
+        return Status { ok: false, text: "The package's Chinese text patch is missing".into() };
     }
     let (module, eboot) = lay.mode(fps, lang);
     if !module.exists() || !eboot.exists() {
@@ -80,6 +83,11 @@ pub fn language(lay: &crate::layout::Layout) -> Status {
             Status { ok: false, text: "Japanese: the game still has the translation in it".into() }
         }
         Lang::Jp => Status { ok: true, text: "Japanese (original)".into() },
+        Lang::Cn if !has_chinese(&lay.data) => Status { ok: false, text: "Chinese: the translation is not installed".into() },
+        Lang::Cn if !japanese_game_ready(&lay.data) => {
+            Status { ok: false, text: "Chinese: the game still has the English translation in it".into() }
+        }
+        Lang::Cn => Status { ok: true, text: "Chinese (fan translation)".into() },
     }
 }
 

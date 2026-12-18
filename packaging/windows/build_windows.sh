@@ -87,4 +87,11 @@ if has package; then
   cp "$WIN/mjp60/Infamous2Game.dll" "$OUT/engine/japanese/KenzanGame_60.dll"
   cp "$WIN/mjp120/Infamous2Game.dll" "$OUT/engine/japanese/KenzanGame_120.dll"
   zipit Kenzan-Windows-Japanese.zip
+  # the Chinese edition (lang.rs Lang::Cn): + engine/chinese, the Chinese translation's in-program
+  # text over the Japanese executables (tools/text_patch.py make ... --out work/textpatch/kenzan_cn.txt)
+  if [ -f "$D/work/textpatch/kenzan_cn.txt" ]; then
+    mkdir -p "$OUT/engine/chinese"
+    cp "$D/work/textpatch/kenzan_cn.txt" "$OUT/engine/chinese/"
+    zipit Kenzan-Windows-Chinese.zip
+  fi
 fi

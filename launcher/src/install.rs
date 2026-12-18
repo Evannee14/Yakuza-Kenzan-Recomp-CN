@@ -272,10 +272,19 @@ fn sha1_hex(d: &[u8]) -> String {
     h.digest().to_string()
 }
 
+/// The translation an install sets up beside the game (None: the Japanese original).
+#[derive(Clone, Debug)]
+pub enum Tr {
+    /// the English patch (archive or folder) -> translation/
+    En(PathBuf),
+    /// the Chinese patch (archive or folder) -> translation-cn/
+    Cn(PathBuf),
+}
+
 /// The whole install, on its own thread; `p` carries the progress back to the window.
-/// `patch` None: the Japanese original, no translation.
-pub fn run(root: PathBuf, disc: PathBuf, patch: Option<PathBuf>, p: Shared) {
-    let r = install(&root, &disc, patch.as_deref(), &p);
+/// `tr` None: the Japanese original, no translation.
+pub fn run(root: PathBuf, disc: PathBuf, tr: Option<Tr>, p: Shared) {
+    let r = install(&root, &disc, tr.as_ref(), &p);
     save_log(&root, &p, r.as_ref().err());
     if let Ok(mut g) = p.lock() {
         g.done = true;
@@ -361,6 +370,124 @@ pub(crate) fn make_translation(patch: &Path, tmp: &Path, tr_new: &Path, p: &Shar
     Ok(n)
 }
 
+/// The Chinese patches this port knows, by the SHA-1 prefix of their bin/fontpar/font.par (the
+/// Chinese font: the file that must match the in-program text the engine writes from the
+/// package's text patch, lang::cn_patch_file).
+const KNOWN_CN_FONTS: &[(&str, &str)] = &[("f878b5c64d076a1f", "Chinese translation patch 1.7")];
+
+/// The folder holding the Chinese patch's USRDIR (the archive has 补丁1.7/PS3_GAME/USRDIR).
+fn find_cn_root(dir: &Path, depth: u32) -> Option<PathBuf> {
+    if dir.join("USRDIR/bin/fontpar/font.par").is_file() {
+        return Some(dir.to_path_buf());
+    }
+    if depth == 0 {
+        return None;
+    }
+    for e in fs::read_dir(dir).ok()?.flatten() {
+        if e.path().is_dir() {
+            if let Some(r) = find_cn_root(&e.path(), depth - 1) {
+                return Some(r);
+            }
+        }
+    }
+    None
+}
+
+/// The Chinese translation (its .rar/.7z/.zip, or the extracted folder) -> `stage`: USRDIR with
+/// only the files it changes, then patch.txt. Left out: the files it ships as they are on the
+/// disc (683, 1.7 GB, by game_files.txt), its executables (EBOOT.BIN and the .sprx, encrypted:
+/// the engine takes their text from the text patch) and pause.par.unpack (a leftover the game
+/// never reads). `tmp` is where an archive is unpacked (removed after).
+pub(crate) fn make_chinese(patch: &Path, tmp: &Path, stage: &Path, p: &Shared) -> Result<usize, String> {
+    for d in [tmp, stage] {
+        if d.exists() {
+            fs::remove_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+    }
+    if !patch.exists() {
+        return Err("the Chinese translation file does not exist".into());
+    }
+    let from_archive = !patch.is_dir();
+    let root = if from_archive {
+        set(p, "Extracting the Chinese translation…", 0.76);
+        let mut out = std::ffi::OsString::from("-o");
+        out.push(tmp.as_os_str());
+        run_7z(
+            p,
+            &["x".as_ref(), patch.as_os_str(), out.as_os_str(), "-xr!pause.par.unpack".as_ref(),
+              "-xr!EBOOT.BIN".as_ref(), "-xr!*.sprx".as_ref()],
+            0.76,
+            0.88,
+        )?;
+        find_cn_root(tmp, 4).ok_or("the archive has no USRDIR with bin/fontpar/font.par: is it the Chinese translation patch?")?
+    } else {
+        find_cn_root(patch, 4).ok_or("the folder has no USRDIR with bin/fontpar/font.par: is it the Chinese translation patch?")?
+    };
+    let usr = root.join("USRDIR");
+    let font = crate::verify::sha16(&usr.join("bin/fontpar/font.par"), &mut |_| {}).unwrap_or_default();
+    let Some((_, version)) = KNOWN_CN_FONTS.iter().find(|(h, _)| *h == font) else {
+        return Err(format!(
+            "this is not a Chinese translation this port knows (its font is {font}): use the Chinese \
+             translation patch 1.7 (its .rar, or the extracted folder)"
+        ));
+    };
+    note(p, format!("{version} (font {font})"));
+
+    set(p, "Preparing the Chinese translation…", 0.89);
+    let disc = crate::verify::disc_index();
+    let mut files = vec![];
+    fn walk(d: &Path, rel: &str, out: &mut Vec<String>) {
+        for e in fs::read_dir(d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            let r = if rel.is_empty() { n.clone() } else { format!("{rel}/{n}") };
+            if e.path().is_dir() {
+                if n != "pause.par.unpack" {
+                    walk(&e.path(), &r, out);
+                }
+            } else {
+                out.push(r);
+            }
+        }
+    }
+    walk(&usr, "", &mut files);
+    let (mut kept, mut same) = (0usize, 0usize);
+    for (i, rel) in files.iter().enumerate() {
+        let low = rel.to_lowercase();
+        let name = low.rsplit('/').next().unwrap_or("");
+        if name.ends_with(".sprx") || (name.starts_with("eboot") && name.ends_with(".bin")) {
+            continue;
+        }
+        let src = usr.join(rel);
+        if let Some((size, sha)) = disc.get(&low) {
+            let len = fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
+            if len == *size && crate::verify::sha16(&src, &mut |_| {}).as_deref() == Some(*sha) {
+                same += 1;
+                continue;
+            }
+        }
+        let dst = stage.join("USRDIR").join(rel);
+        fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
+        // an unpacked archive: moved (same drive); the player's folder: linked or copied, never moved
+        let moved = from_archive && fs::rename(&src, &dst).is_ok();
+        if !moved && fs::hard_link(&src, &dst).is_err() {
+            fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        }
+        kept += 1;
+        if i % 50 == 0 {
+            frac(p, 0.89 + 0.07 * i as f32 / files.len().max(1) as f32);
+        }
+    }
+    if kept == 0 {
+        return Err("the Chinese translation changes no file of the game".into());
+    }
+    note(p, format!("{kept} Chinese translation files ({same} more are as on the disc and left out)"));
+    fs::write(stage.join("patch.txt"), format!("{version}\nfont {font}\n{kept} files\n")).map_err(|e| e.to_string())?;
+    if tmp.exists() {
+        let _ = fs::remove_dir_all(tmp);
+    }
+    Ok(kept)
+}
+
 /// The translation's EBOOT*.BIN that unwraps to the executable the port was recompiled from.
 fn pick_translation_eboot(usrdir: &Path, p: &Shared) -> Result<Vec<u8>, String> {
     let mut cands: Vec<PathBuf> = fs::read_dir(usrdir)
@@ -428,11 +555,16 @@ fn move_aside(old: &Path, p: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-fn install(root: &Path, disc: &Path, patch: Option<&Path>, p: &Shared) -> Result<(), String> {
+fn install(root: &Path, disc: &Path, tr: Option<&Tr>, p: &Shared) -> Result<(), String> {
     let stage = root.join("game.installing");
     let patch_tmp = root.join("patch.installing");
     let tr_stage = root.join("translation.installing");
-    for d in [&stage, &patch_tmp, &tr_stage] {
+    let cn_stage = root.join("translation-cn.installing");
+    let patch = match tr {
+        Some(Tr::En(f)) | Some(Tr::Cn(f)) => Some(f.as_path()),
+        None => None,
+    };
+    for d in [&stage, &patch_tmp, &tr_stage, &cn_stage] {
         if d.exists() {
             fs::remove_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
@@ -495,10 +627,14 @@ fn install(root: &Path, disc: &Path, patch: Option<&Path>, p: &Shared) -> Result
     note(p, "Disc: BLJM60064".into());
 
     // 2. the translation, beside the game
-    if let Some(patch) = patch {
-        make_translation(patch, &patch_tmp, &tr_stage, p)?;
-    } else {
-        note(p, "No translation: the Japanese original.".into());
+    match tr {
+        Some(Tr::En(patch)) => {
+            make_translation(patch, &patch_tmp, &tr_stage, p)?;
+        }
+        Some(Tr::Cn(patch)) => {
+            make_chinese(patch, &patch_tmp, &cn_stage, p)?;
+        }
+        None => note(p, "No translation: the Japanese original.".into()),
     }
 
     // 3. into place
@@ -506,11 +642,20 @@ fn install(root: &Path, disc: &Path, patch: Option<&Path>, p: &Shared) -> Result
     move_aside(&root.join("game"), p)?;
     fs::rename(&stage, root.join("game")).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(root.join("game_location.txt"));   // a game used from elsewhere until now
-    if patch.is_some() {
-        move_aside(&root.join("translation"), p)?;
-        fs::rename(&tr_stage, root.join("translation")).map_err(|e| e.to_string())?;
-    }
-    let _ = crate::lang::set(root, if patch.is_some() { crate::lang::Lang::En } else { crate::lang::Lang::Jp });
+    let lang = match tr {
+        Some(Tr::En(_)) => {
+            move_aside(&root.join("translation"), p)?;
+            fs::rename(&tr_stage, root.join("translation")).map_err(|e| e.to_string())?;
+            crate::lang::Lang::En
+        }
+        Some(Tr::Cn(_)) => {
+            move_aside(&root.join("translation-cn"), p)?;
+            fs::rename(&cn_stage, root.join("translation-cn")).map_err(|e| e.to_string())?;
+            crate::lang::Lang::Cn
+        }
+        None => crate::lang::Lang::Jp,
+    };
+    let _ = crate::lang::set(root, lang);
     if patch_tmp.exists() {
         let _ = fs::remove_dir_all(&patch_tmp);
     }

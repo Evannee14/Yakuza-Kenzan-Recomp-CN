@@ -77,7 +77,8 @@ impl Layout {
     /// The module and the executable to boot for a frame rate (30 = the shipped game).
     /// The game module and executable for a frame rate and language.
     pub fn mode(&self, fps: &str, lang: crate::lang::Lang) -> (PathBuf, PathBuf) {
-        if lang == crate::lang::Lang::Jp {
+        // Chinese runs on the Japanese executables and modules (its text: PS3_TEXT_PATCH)
+        if lang == crate::lang::Lang::Jp || lang == crate::lang::Lang::Cn {
             // japanese/ (downloaded), or work/jp with its modules in build/ (a dev tree)
             let d = crate::lang::jp_dir(self);
             let m = if self.app.is_some() { d.clone() } else { d.join("build") };
@@ -134,10 +135,19 @@ impl Layout {
     /// player's last_run_* logs).
     pub fn game_command(&self, fps: &str, env: &[(String, String)], log: &str) -> Result<Command, String> {
         let lang = crate::lang::get(&self.data);
-        // English over the untouched game: the translation layer (engine ppu_fs_loose_mods.h)
-        let tr = crate::lang::translation_dir(&self.data);
-        let tr_env = (lang == crate::lang::Lang::En && crate::lang::has_translation(&self.data))
-            .then(|| tr.display().to_string());
+        // English or Chinese over the untouched game: the translation layer (engine
+        // ppu_fs_loose_mods.h); Chinese also has its in-program text written over the Japanese
+        // executable and minigames (engine runtime/prx/text_patch.h)
+        let tr_env = match lang {
+            crate::lang::Lang::En if crate::lang::has_translation(&self.data) => {
+                Some(crate::lang::translation_dir(&self.data).display().to_string())
+            }
+            crate::lang::Lang::Cn if crate::lang::has_chinese(&self.data) => {
+                Some(crate::lang::chinese_dir(&self.data).display().to_string())
+            }
+            _ => None,
+        };
+        let text_patch = (lang == crate::lang::Lang::Cn).then(|| crate::lang::cn_patch_file(self).display().to_string());
         let Some(app) = &self.app else {
             let mut cmd = Command::new("bash");
             cmd.arg(self.data.join("run.sh")).current_dir(&self.data);
@@ -146,7 +156,7 @@ impl Layout {
             cmd.env_remove("IN_NIX_SHELL").env_remove("LD_LIBRARY_PATH");
             let _ = fs::create_dir_all(self.mods());
             cmd.env("PS3_LOOSE_MODS_DIR", self.mods());
-            if lang == crate::lang::Lang::Jp {
+            if lang == crate::lang::Lang::Jp || lang == crate::lang::Lang::Cn {
                 cmd.env("KZ_JP", "1");
                 if crate::lang::japanese_game_ready(&self.data) {
                     cmd.env("KZ_JP_GAME", self.game());   // else run.sh's game-jp
@@ -154,6 +164,9 @@ impl Layout {
             }
             if let Some(t) = &tr_env {
                 cmd.env("PS3_TRANSLATION_DIR", t);
+            }
+            if let Some(t) = &text_patch {
+                cmd.env("PS3_TEXT_PATCH", t);
             }
             for (k, v) in env {
                 cmd.env(k, v);
@@ -246,6 +259,9 @@ impl Layout {
         }
         if let Some(t) = &tr_env {
             cmd.env("PS3_TRANSLATION_DIR", t);
+        }
+        if let Some(t) = &text_patch {
+            cmd.env("PS3_TEXT_PATCH", t);
         }
         for (k, v) in env {
             cmd.env(k, v);

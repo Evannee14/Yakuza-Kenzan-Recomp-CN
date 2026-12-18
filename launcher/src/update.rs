@@ -17,12 +17,37 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const API: &str = "https://api.github.com/repos/IvanBarbosaFilho/Yakuza-Kenzan-Recomp/releases/latest";
-pub const RELEASES: &str = "https://github.com/IvanBarbosaFilho/Yakuza-Kenzan-Recomp/releases";
+const UPSTREAM: &str = "IvanBarbosaFilho/Yakuza-Kenzan-Recomp";
+
+/// The GitHub repository ("owner/name") whose releases this launcher updates from: set when the
+/// launcher is built (KZ_RELEASE_REPO). Unset: no update check -- a build of the Chinese edition
+/// must not "update" itself to an upstream release, which has no Chinese.
+const REPO: &str = match option_env!("KZ_RELEASE_REPO") {
+    Some(r) => r,
+    None => "",
+};
+
+/// Updates are checked (a release repository was set at build time).
+pub fn enabled() -> bool {
+    !REPO.is_empty()
+}
+
+fn api() -> String {
+    format!("https://api.github.com/repos/{REPO}/releases/latest")
+}
+
+/// The releases page: this edition's, or upstream's when none is set.
+pub fn releases() -> String {
+    format!("https://github.com/{}/releases", if REPO.is_empty() { UPSTREAM } else { REPO })
+}
 
 /// The release file of this system and edition: the Japanese edition (it has the Japanese
 /// original's files, lang.rs) updates to the Japanese edition, the normal one to the normal one.
+/// A build with its own release repository publishes one edition, English + Japanese + Chinese.
 pub fn asset(japanese: bool) -> &'static str {
+    if enabled() && REPO != UPSTREAM {
+        return if cfg!(windows) { "Kenzan-Windows-Chinese.zip" } else { "Kenzan-Chinese-x86_64.AppImage" };
+    }
     match (cfg!(windows), japanese) {
         (true, false) => "Kenzan-Windows.zip",
         (true, true) => "Kenzan-Windows-Japanese.zip",
@@ -78,13 +103,16 @@ pub fn current() -> String {
 
 /// The latest release, when it is newer than this launcher and has a file for this system.
 pub fn check(japanese: bool) -> Result<Option<Release>, String> {
+    if !enabled() && std::env::var_os("KZ_UPDATE_RELEASE_JSON").is_none() {
+        return Ok(None);
+    }
     let name = asset(japanese);
     // KZ_UPDATE_RELEASE_JSON=<file> (tests): the API's answer read from a file, not asked for
     let body = if let Ok(f) = std::env::var("KZ_UPDATE_RELEASE_JSON") {
         std::fs::read(&f).map_err(|e| format!("{f}: {e}"))?
     } else {
         let out = curl()
-            .args(["--max-time", "15", "-H", "Accept: application/vnd.github+json", API])
+            .args(["--max-time", "15", "-H", "Accept: application/vnd.github+json", &api()])
             .stderr(Stdio::null())
             .output()
             .map_err(|e| format!("curl: {e}"))?;

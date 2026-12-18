@@ -1,5 +1,6 @@
-//! The game's language: the community English translation as a layer over the untouched game, or
-//! the Japanese original.
+//! The game's language: the community English translation as a layer over the untouched game, the
+//! Japanese original, or the Chinese translation (Lang::Cn: a layer of its own, translation-cn/,
+//! on the Japanese executables).
 //!
 //! Layout (from V1.1): `game/` is the disc as it is; `translation/` beside it holds the translation's
 //! files (USRDIR/<path>, PARAM.SFO) and its EBOOT.elf. The engine reads a translated file instead
@@ -28,17 +29,84 @@ const PATCH_FILES: &str = include_str!("patch_files.txt");
 pub enum Lang {
     En,
     Jp,
+    /// The Chinese translation (patch 1.7): the Japanese executables and game modules, its files
+    /// in translation-cn/ beside the game, and its in-program text as a text patch the engine
+    /// writes over the Japanese executable (PS3_TEXT_PATCH, engine runtime/prx/text_patch.h).
+    Cn,
+}
+
+impl Lang {
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Jp => "Japanese",
+            Lang::Cn => "Chinese",
+        }
+    }
 }
 
 pub fn get(data: &Path) -> Lang {
     match fs::read_to_string(data.join("language.txt")).map(|s| s.trim().to_lowercase()) {
         Ok(s) if s == "jp" || s == "ja" => Lang::Jp,
+        Ok(s) if s == "cn" || s == "zh" || s == "zh-cn" => Lang::Cn,
         _ => Lang::En,
     }
 }
 
 pub fn set(data: &Path, l: Lang) -> std::io::Result<()> {
-    fs::write(data.join("language.txt"), if l == Lang::Jp { "jp\n" } else { "en\n" })
+    fs::write(data.join("language.txt"), match l {
+        Lang::Jp => "jp\n",
+        Lang::Cn => "cn\n",
+        Lang::En => "en\n",
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chinese
+
+/// translation-cn/: beside the game folder, as translation/ is. USRDIR/<the files the Chinese
+/// patch changes> and patch.txt (written last by the install: its presence = complete).
+pub fn chinese_dir(data: &Path) -> PathBuf {
+    let g = crate::import::game_dir(data);
+    g.parent().map(|p| p.join("translation-cn")).unwrap_or_else(|| data.join("translation-cn"))
+}
+
+pub fn has_chinese(data: &Path) -> bool {
+    let d = chinese_dir(data);
+    d.join("USRDIR").is_dir() && d.join("patch.txt").is_file()
+}
+
+/// Chinese can be played: its files are installed and the game is the disc's own (the Chinese
+/// files go over the Japanese original, never over a game with the English translation in it).
+pub fn chinese_ready(data: &Path) -> bool {
+    has_chinese(data) && japanese_game_ready(data)
+}
+
+/// The Chinese text patch (tools/text_patch.py): chinese/ beside the package's modules, or
+/// work/textpatch in a dev tree.
+pub fn cn_patch_file(lay: &crate::layout::Layout) -> PathBuf {
+    if lay.app.is_some() { lay.modules.join("chinese").join("kenzan_cn.txt") } else { lay.work.join("textpatch").join("kenzan_cn.txt") }
+}
+
+/// The package can play Chinese: the Japanese files and the text patch are there.
+pub fn cn_package_ready(lay: &crate::layout::Layout) -> bool {
+    jp_ready(lay) && cn_patch_file(lay).is_file()
+}
+
+/// The Chinese translation archive (or its folder) -> translation-cn/, replacing an earlier one.
+pub fn add_chinese(data: PathBuf, patch: PathBuf, p: Shared) {
+    let r = (|| -> Result<String, String> {
+        let base = crate::import::game_dir(&data).parent().ok_or("no game folder")?.to_path_buf();
+        let tmp = base.join("patch-cn.installing");
+        let stage = base.join("translation-cn.installing");
+        install::make_chinese(&patch, &tmp, &stage, &p)?;
+        let cn = base.join("translation-cn");
+        let _ = fs::remove_dir_all(&cn);
+        fs::rename(&stage, &cn).map_err(|e| e.to_string())?;
+        Ok("The Chinese translation is installed.".into())
+    })();
+    finish(&p, r);
+    install::save_log(&data, &p, None);
 }
 
 /// translation/: beside the game folder (which game_location.txt may put on another drive).
@@ -313,7 +381,7 @@ mod tests {
         // 1. a new install: the disc untouched + translation/
         let a = t.join("new");
         fs::create_dir_all(&a).unwrap();
-        install::run(a.clone(), jp.clone(), Some(patch.clone()), p.clone());
+        install::run(a.clone(), jp.clone(), Some(install::Tr::En(patch.clone())), p.clone());
         assert!(p.lock().unwrap().error.is_none(), "{:?}", p.lock().unwrap().log);
         assert_eq!(sh(&a.join("game/PS3_GAME/USRDIR").join(probe)), jp_sha);
         assert_eq!(sh(&a.join("translation/USRDIR").join(probe)), en_sha);
