@@ -75,6 +75,7 @@ if has package; then
   cp "$WIN/7zip/License.txt" "$OUT/licenses/7-Zip-License.txt"
   cp "$WIN/sdl2/SDL2-2.32.10/LICENSE.txt" "$OUT/licenses/SDL2-License.txt"
   cp "$D/launcher/assets/OFL-ShipporiMincho.txt" "$OUT/licenses/"
+  cp "$D/launcher/assets/OFL-NotoSerifSC.txt" "$OUT/licenses/"
   cp "$D/README.md" "$OUT/README.md"
   du -sh "$OUT"
   zipit() { ( cd "$(dirname "$OUT")" && rm -f "$1" && "$(command -v 7zz || command -v 7z)" a -tzip -mx=7 -bso0 -bsp0 "$1" "$(basename "$OUT")" ) \

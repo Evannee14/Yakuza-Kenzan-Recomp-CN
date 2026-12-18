@@ -13,9 +13,11 @@ mod shortcut;
 mod update;
 mod import;
 mod lang;
+mod i18n;
 mod verify;
 
 use art::*;
+use i18n::tr;
 use config::{Choice, Settings};
 use eframe::egui::{self, Color32, CornerRadius, FontId, RichText, Stroke, Vec2};
 use std::path::{Path, PathBuf};
@@ -138,7 +140,6 @@ fn last_session(lay: &layout::Layout) -> Option<String> {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> App {
-        setup_fonts(&cc.egui_ctx);
         style(&cc.egui_ctx);
         let gpu = cc
             .gl
@@ -153,6 +154,8 @@ impl App {
         let lay = layout::Layout::detect(find_root());
         let (lay_input, lay_log) = (lay.input_file(), lay.last_log());
         let root = lay.data.clone();
+        i18n::set_zh(i18n::load(&root));
+        setup_fonts(&cc.egui_ctx, i18n::zh());
         let s = Settings::load(&root);
         let mut app = App {
             skip_launcher: config::skip_launcher(),
@@ -226,6 +229,10 @@ impl App {
         if let Some(m) = shortcut::ensure(&app.lay.data) {
             app.flash(&m);
         }
+        // a Chinese window offers the Chinese translation first, when the package can install it
+        if i18n::zh() && lang::cn_package_ready(&app.lay) {
+            app.inst_lang = lang::Lang::Cn;
+        }
         app
     }
 
@@ -250,15 +257,15 @@ impl App {
             return;
         }
         let mut close = false;
-        egui::Window::new(RichText::new("Update available").font(title(22.0)).color(GOLD))
+        egui::Window::new(RichText::new(tr("Update available")).font(title(22.0)).color(GOLD))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(520.0)
             .show(ctx, |ui| {
-                ui.label(RichText::new(format!("{} is out. You have v{}.", if r.name.is_empty() { &r.tag } else { &r.name }, update::current()))
+                ui.label(RichText::new(tr(format!("{} is out. You have v{}.", if r.name.is_empty() { &r.tag } else { &r.name }, update::current())))
                     .color(TEXT).size(15.5));
-                ui.label(RichText::new("Your game, saves, settings, controls and mods are kept.").color(MUTED).size(13.5));
+                ui.label(RichText::new(tr("Your game, saves, settings, controls and mods are kept.")).color(MUTED).size(13.5));
                 if !r.notes.is_empty() {
                     ui.add_space(6.0);
                     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
@@ -268,28 +275,28 @@ impl App {
                 ui.add_space(8.0);
                 if let Some((_, last)) = &self.upd_job {
                     if let Some(e) = last.strip_prefix("ERR: ") {
-                        ui.label(RichText::new(e).color(Color32::from_rgb(0xE0, 0x70, 0x60)));
+                        ui.label(RichText::new(tr(e)).color(Color32::from_rgb(0xE0, 0x70, 0x60)));
                         ui.horizontal(|ui| {
-                            if ui.button("Try again").clicked() {
+                            if ui.button(tr("Try again")).clicked() {
                                 self.upd_job = None;
                             }
-                            if ui.button("Open the releases page").clicked() {
+                            if ui.button(tr("Open the releases page")).clicked() {
                                 open_url(&update::releases());
                             }
-                            if ui.button("Close").clicked() {
+                            if ui.button(tr("Close")).clicked() {
                                 close = true;
                             }
                         });
                     } else {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new(last.as_str()).color(TEXT));
+                            ui.label(RichText::new(tr(last.as_str())).color(TEXT));
                         });
                     }
                     return;
                 }
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new("Update now").color(Color32::WHITE)).fill(CRIMSON).stroke(Stroke::new(1.0, GOLD));
+                    let b = egui::Button::new(RichText::new(tr("Update now")).color(Color32::WHITE)).fill(CRIMSON).stroke(Stroke::new(1.0, GOLD));
                     if ui.add(b).clicked() {
                         let (tx, rx) = std::sync::mpsc::channel();
                         let rel = r.clone();
@@ -299,10 +306,10 @@ impl App {
                         });
                         self.upd_job = Some((rx, "Starting the download…".into()));
                     }
-                    if ui.button("Later").clicked() {
+                    if ui.button(tr("Later")).clicked() {
                         close = true;
                     }
-                    if ui.button("Skip this version").clicked() {
+                    if ui.button(tr("Skip this version")).clicked() {
                         update::skip(&self.lay.data, &r.tag);
                         close = true;
                     }
@@ -484,9 +491,9 @@ fn row(ui: &mut egui::Ui, name: &str, about: &str, control: impl FnOnce(&mut egu
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 270.0).max(200.0));
-            ui.label(RichText::new(name).font(title(17.0)));
+            ui.label(RichText::new(tr(name)).font(title(17.0)));
             if !about.is_empty() {
-                ui.label(RichText::new(about).color(MUTED).size(14.0));
+                ui.label(RichText::new(tr(about)).color(MUTED).size(14.0));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
@@ -497,10 +504,10 @@ fn row(ui: &mut egui::Ui, name: &str, about: &str, control: impl FnOnce(&mut egu
 fn combo(ui: &mut egui::Ui, id: &str, list: &[Choice], value: &mut String) {
     egui::ComboBox::from_id_salt(id)
         .width(250.0)
-        .selected_text(config::label_of(list, value))
+        .selected_text(tr(config::label_of(list, value)))
         .show_ui(ui, |ui| {
             for c in list {
-                ui.selectable_value(value, c.value.to_string(), c.label);
+                ui.selectable_value(value, c.value.to_string(), tr(c.label));
             }
         });
 }
@@ -513,7 +520,7 @@ fn chip(ui: &mut egui::Ui, st: &checks::Status) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(12, 4))
         .show(ui, |ui| {
-            ui.label(RichText::new(format!("{mark} {}", st.text)).color(col).size(14.0));
+            ui.label(RichText::new(format!("{mark} {}", tr(&st.text))).color(col).size(14.0));
         });
 }
 
@@ -586,8 +593,18 @@ impl eframe::App for App {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("v{} · {}", update::VERSION,
-                            if cfg!(windows) { "Windows" } else if app_bundle() { "Linux · AppImage" } else { "Linux · dev" }))
+                        // the window's own language, apart from the game's (Home -> Language)
+                        let other = if i18n::zh() { "English" } else { "中文" };
+                        if ui.button(RichText::new(other).size(13.5)).on_hover_text(tr("Launcher language")).clicked() {
+                            let zh = !i18n::zh();
+                            i18n::set_zh(zh);
+                            setup_fonts(ui.ctx(), zh);
+                            if let Err(e) = i18n::save(&self.root, zh) {
+                                self.flash(&format!("Could not save: {e}"));
+                            }
+                        }
+                        ui.label(RichText::new(tr(format!("v{} · {}", update::VERSION,
+                            if cfg!(windows) { "Windows" } else if app_bundle() { "Linux · AppImage" } else { "Linux · dev" })))
                             .color(MUTED).size(13.0));
                     });
                 });
@@ -607,9 +624,9 @@ impl eframe::App for App {
                         ui.label(
                             RichText::new(format!(
                                 "{} · {} · {}",
-                                config::label_of(config::RESOLUTIONS, &self.s.resolution),
-                                config::label_of(config::FPS_MODES, &self.s.fps),
-                                config::label_of(config::DISPLAY_MODES, &self.s.display_mode)
+                                tr(config::label_of(config::RESOLUTIONS, &self.s.resolution)),
+                                tr(config::label_of(config::FPS_MODES, &self.s.fps)),
+                                tr(config::label_of(config::DISPLAY_MODES, &self.s.display_mode))
                             ))
                             .color(TEXT)
                             .size(14.5),
@@ -625,7 +642,7 @@ impl eframe::App for App {
                         }
                         ui.add_space(14.0);
                         if let Some(m) = &self.last_exit {
-                            ui.label(RichText::new(m).color(MUTED).size(13.5));
+                            ui.label(RichText::new(tr(m)).color(MUTED).size(13.5));
                         }
                         let shading = self.shader_job.as_ref().map(|j| j.running()).unwrap_or(false);
                         let can = self.st_game.ok && self.st_port.ok && self.st_lang.ok && self.game.is_none() && !shading;
@@ -635,8 +652,8 @@ impl eframe::App for App {
                         }
                         ui.add_space(16.0);
                         ui.label(RichText::new("RYU GA GOTOKU KENZAN!").font(title(17.0)).color(GOLD));
-                        ui.label(RichText::new("見参!").font(title(92.0)).color(TEXT));
-                        ui.label(RichText::new("龍が如く").font(title(26.0)).color(GOLD));
+                        ui.label(RichText::new("見参!").font(hero(92.0)).color(TEXT));
+                        ui.label(RichText::new("龍が如く").font(hero(26.0)).color(GOLD));
                     });
                 });
             });
@@ -655,13 +672,13 @@ impl eframe::App for App {
                 };
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(title_txt).font(title(38.0)).color(TEXT));
-                        ui.label(RichText::new(sub).color(MUTED).size(14.5));
+                        ui.label(RichText::new(tr(title_txt)).font(title(38.0)).color(TEXT));
+                        ui.label(RichText::new(tr(sub)).color(MUTED).size(14.5));
                     });
                     if matches!(self.tab, Tab::Graphics | Tab::Performance | Tab::Controls) {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let dirty = self.s != self.saved || (self.tab == Tab::Controls && self.inp.dirty);
-                            let b = egui::Button::new(RichText::new("SAVE").font(title(17.0)).color(if dirty { Color32::WHITE } else { MUTED }))
+                            let b = egui::Button::new(RichText::new(tr("SAVE")).font(title(17.0)).color(if dirty { Color32::WHITE } else { MUTED }))
                                 .fill(if dirty { CRIMSON } else { FIELD })
                                 .stroke(Stroke::new(1.0, if dirty { GOLD } else { LINE }))
                                 .min_size(Vec2::new(120.0, 40.0));
@@ -678,7 +695,7 @@ impl eframe::App for App {
                 });
                 if let Some((m, t0)) = &self.message {
                     if t0.elapsed() < Duration::from_secs(4) {
-                        ui.label(RichText::new(m).color(GOLD));
+                        ui.label(RichText::new(tr(m)).color(GOLD));
                     } else {
                         self.message = None;
                     }
@@ -703,8 +720,8 @@ impl eframe::App for App {
 
 fn status_line(ui: &mut egui::Ui, st: &checks::Status) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(if st.ok { "✔" } else { "✖" }).color(if st.ok { GOLD } else { BAD }).size(16.0));
-        ui.label(RichText::new(&st.text).size(16.0));
+        ui.label(RichText::new(tr(if st.ok { "✔" } else { "✖" })).color(if st.ok { GOLD } else { BAD }).size(16.0));
+        ui.label(RichText::new(tr(&st.text)).size(16.0));
     });
 }
 
@@ -714,18 +731,18 @@ fn home(ui: &mut egui::Ui, app: &mut App) {
         status_line(ui, &app.st_game);
         status_line(ui, &app.st_port);
         status_line(ui, &app.st_saves);
-        if !app.st_game.ok && ui.link(RichText::new("Install the game →").size(15.0)).clicked() {
+        if !app.st_game.ok && ui.link(RichText::new(tr("Install the game →")).size(15.0)).clicked() {
             app.tab = Tab::Install;
         }
         if let Some(when) = last_session(&app.lay) {
             ui.add_space(2.0);
-            ui.label(RichText::new(format!("Last session: {when}")).color(MUTED).size(14.0));
+            ui.label(RichText::new(tr(format!("Last session: {when}"))).color(MUTED).size(14.0));
         }
         if app.st_game.ok {
             ui.add_space(6.0);
             let want = !app.skip_launcher;
             let label = if want { "Start directly from now on" } else { "Show the launcher again" };
-            if ui.button(RichText::new(label).size(14.5)).clicked() {
+            if ui.button(RichText::new(tr(label)).size(14.5)).clicked() {
                 match config::set_skip_launcher(want) {
                     Ok(()) => {
                         app.skip_launcher = want;
@@ -735,11 +752,11 @@ fn home(ui: &mut egui::Ui, app: &mut App) {
                     Err(e) => app.flash(&format!("Could not save: {e}")),
                 }
             }
-            ui.label(RichText::new(if app.skip_launcher {
+            ui.label(RichText::new(tr(if app.skip_launcher {
                 "The launcher is skipped: opening the port starts the game. It still opens for an update or after a crash."
             } else {
                 "Skips this window when you open the port. To bring it back: F2 -> Display -> Open the launcher at start."
-            }).color(MUTED).size(13.5));
+            })).color(MUTED).size(13.5));
         }
         if app.shader_job.is_some() {
             ui.add_space(6.0);
@@ -758,13 +775,13 @@ fn home(ui: &mut egui::Ui, app: &mut App) {
                 ("Anti-aliasing", config::label_of(config::AA_MODES, &s.aa)),
                 ("Display", config::label_of(config::DISPLAY_MODES, &s.display_mode)),
             ] {
-                ui.label(RichText::new(k).color(MUTED));
-                ui.label(RichText::new(v).font(title(16.0)));
+                ui.label(RichText::new(tr(k)).color(MUTED));
+                ui.label(RichText::new(tr(v)).font(title(16.0)));
                 ui.end_row();
             }
         });
         ui.add_space(4.0);
-        if ui.link(RichText::new("Adjust in Graphics →").size(14.5)).clicked() {
+        if ui.link(RichText::new(tr("Adjust in Graphics →")).size(14.5)).clicked() {
             app.tab = Tab::Graphics;
         }
     });
@@ -792,30 +809,30 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
                 }
                 let ok = !running && (l == lang::Lang::En || jp_edition);
                 let label = format!("Switch to {}", l.name());
-                if ui.add_enabled(ok, egui::Button::new(RichText::new(label).size(15.0))).clicked() {
+                if ui.add_enabled(ok, egui::Button::new(RichText::new(tr(label)).size(15.0))).clicked() {
                     app.switch_lang(l);
                 }
             }
         });
         if !jp_edition {
-            ui.label(RichText::new(format!("Japanese needs the Japanese edition of the port ({}). Your game, \
+            ui.label(RichText::new(tr(format!("Japanese needs the Japanese edition of the port ({}). Your game, \
                 saves and settings stay as they are: download it, put it in place of this one, and switch here.",
-                update::asset(true))).color(MUTED).size(13.5));
-            if ui.link(RichText::new("Open the releases page →").size(14.0)).clicked() {
+                update::asset(true)))).color(MUTED).size(13.5));
+            if ui.link(RichText::new(tr("Open the releases page →")).size(14.0)).clicked() {
                 open_url(&update::releases());
             }
         }
-        ui.label(RichText::new("Your saves work in every language.").color(MUTED).size(13.5));
+        ui.label(RichText::new(tr("Your saves work in every language.")).color(MUTED).size(13.5));
         match app.lang_ask {
             Some(lang::Lang::Jp) => {
                 ui.add_space(6.0);
-                ui.label(RichText::new("This installation has the translation inside the game's files (an earlier version of the \
+                ui.label(RichText::new(tr("This installation has the translation inside the game's files (an earlier version of the \
                     port installed it so). To play in Japanese, the 1040 files it replaced are read back from your ISO once \
-                    (about 4.4 GB); the translation is kept beside the game, and switching is instant from then on.")
+                    (about 4.4 GB); the translation is kept beside the game, and switching is instant from then on."))
                     .color(TEXT).size(14.0));
                 path_row(ui, "Game (ISO or folder)", "The same BLJM60064 disc the game was installed from.", &mut app.disc_path, &["iso", "ISO"], !running);
                 let ok = !running && !app.disc_path.trim().is_empty();
-                if ui.add_enabled(ok, egui::Button::new(RichText::new("Separate the translation").size(15.0))).clicked() {
+                if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Separate the translation")).size(15.0))).clicked() {
                     let p: install::Shared = Default::default();
                     let (data, disc, job) = (app.root.clone(), PathBuf::from(app.disc_path.trim()), p.clone());
                     std::thread::spawn(move || lang::convert(data, disc, job));
@@ -825,11 +842,11 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
             }
             Some(lang::Lang::En) => {
                 ui.add_space(6.0);
-                ui.label(RichText::new("The game was installed without the translation. Point to the community English \
-                    translation (the same archive the Install page asks for) to add it.").color(TEXT).size(14.0));
+                ui.label(RichText::new(tr("The game was installed without the translation. Point to the community English \
+                    translation (the same archive the Install page asks for) to add it.")).color(TEXT).size(14.0));
                 path_row(ui, "English translation", "The patch archive (.7z or .zip), or its folder with USRDIR and PARAM.SFO.", &mut app.patch_path, &["7z", "zip", "rar"], !running);
                 let ok = !running && !app.patch_path.trim().is_empty();
-                if ui.add_enabled(ok, egui::Button::new(RichText::new("Add the translation").size(15.0))).clicked() {
+                if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Add the translation")).size(15.0))).clicked() {
                     let p: install::Shared = Default::default();
                     let (data, patch, job) = (app.root.clone(), PathBuf::from(app.patch_path.trim()), p.clone());
                     std::thread::spawn(move || lang::add_translation(data, patch, job));
@@ -839,12 +856,12 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
             }
             Some(lang::Lang::Cn) => {
                 ui.add_space(6.0);
-                ui.label(RichText::new("The Chinese translation is not installed yet. Point to the Chinese translation patch \
-                    1.7 (its .rar) or its extracted folder; it is installed beside the game (about 3.4 GB).")
+                ui.label(RichText::new(tr("The Chinese translation is not installed yet. Point to the Chinese translation patch \
+                    1.7 (its .rar) or its extracted folder; it is installed beside the game (about 3.4 GB)."))
                     .color(TEXT).size(14.0));
                 path_row(ui, "Chinese translation", "The patch archive (.rar, .7z or .zip), or its folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
                 let ok = !running && !app.cn_path.trim().is_empty();
-                if ui.add_enabled(ok, egui::Button::new(RichText::new("Add the Chinese translation").size(15.0))).clicked() {
+                if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Add the Chinese translation")).size(15.0))).clicked() {
                     let p: install::Shared = Default::default();
                     let (data, patch, job) = (app.root.clone(), PathBuf::from(app.cn_path.trim()), p.clone());
                     std::thread::spawn(move || lang::add_chinese(data, patch, job));
@@ -860,12 +877,12 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
                     ui.add_space(6.0);
                     ui.add(egui::ProgressBar::new(g.frac).fill(if g.error.is_some() { BAD } else { CRIMSON }).desired_height(18.0)
                         .text(RichText::new(format!("{:.0}%", g.frac * 100.0)).color(Color32::WHITE)));
-                    ui.label(RichText::new(&g.step).size(14.5).color(if g.error.is_some() { BAD } else { TEXT }));
+                    ui.label(RichText::new(tr(&g.step)).size(14.5).color(if g.error.is_some() { BAD } else { TEXT }));
                     if let Some(e) = &g.error {
-                        ui.label(RichText::new(format!("Error: {e}")).color(BAD));
+                        ui.label(RichText::new(tr(format!("Error: {e}"))).color(BAD));
                     }
                     if !g.done {
-                        ui.label(RichText::new("Do not close the launcher meanwhile.").color(GOLD).size(13.5));
+                        ui.label(RichText::new(tr("Do not close the launcher meanwhile.")).color(GOLD).size(13.5));
                     }
                 }
             }
@@ -922,17 +939,17 @@ fn performance(ui: &mut egui::Ui, s: &mut Settings) {
                 .corner_radius(CornerRadius::same(4))
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
-                    ui.label(RichText::new("⚠  In crowded scenes, like the Gion festival, the game may run in slow motion at 120 FPS.").color(GOLD));
+                    ui.label(RichText::new(tr("⚠  In crowded scenes, like the Gion festival, the game may run in slow motion at 120 FPS.")).color(GOLD));
                 });
         }
     });
     section(ui, "Presets");
-    ui.label(RichText::new("One click sets several options at once; press Save or Play to keep them.").color(MUTED).size(14.0));
+    ui.label(RichText::new(tr("One click sets several options at once; press Save or Play to keep them.")).color(MUTED).size(14.0));
     ui.add_space(4.0);
     for p in config::PRESETS {
         card(ui, |ui| {
             row(ui, p.name, p.about, |ui| {
-                if ui.add(egui::Button::new(RichText::new("Apply").font(title(16.0))).min_size(Vec2::new(120.0, 36.0))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("Apply")).font(title(16.0))).min_size(Vec2::new(120.0, 36.0))).clicked() {
                     (p.apply)(s);
                 }
             });
@@ -942,19 +959,19 @@ fn performance(ui: &mut egui::Ui, s: &mut Settings) {
 }
 
 fn path_row(ui: &mut egui::Ui, name: &str, about: &str, path: &mut String, file_ext: &[&str], enabled: bool) {
-    ui.label(RichText::new(name).font(title(17.0)));
-    ui.label(RichText::new(about).color(MUTED).size(14.0));
+    ui.label(RichText::new(tr(name)).font(title(17.0)));
+    ui.label(RichText::new(tr(about)).color(MUTED).size(14.0));
     ui.horizontal(|ui| {
         ui.add_enabled(
             enabled,
-            egui::TextEdit::singleline(path).desired_width((ui.available_width() - 200.0).max(160.0)).hint_text("path…"),
+            egui::TextEdit::singleline(path).desired_width((ui.available_width() - 200.0).max(160.0)).hint_text(tr("path…")),
         );
-        if ui.add_enabled(enabled, egui::Button::new("File…")).clicked() {
+        if ui.add_enabled(enabled, egui::Button::new(tr("File…"))).clicked() {
             if let Some(f) = rfd::FileDialog::new().add_filter(name, file_ext).pick_file() {
                 *path = f.display().to_string();
             }
         }
-        if ui.add_enabled(enabled, egui::Button::new("Folder…")).clicked() {
+        if ui.add_enabled(enabled, egui::Button::new(tr("Folder…"))).clicked() {
             if let Some(f) = rfd::FileDialog::new().pick_folder() {
                 *path = f.display().to_string();
             }
@@ -964,11 +981,11 @@ fn path_row(ui: &mut egui::Ui, name: &str, about: &str, path: &mut String, file_
 }
 
 fn pick(ui: &mut egui::Ui, id: &str, list: &[(&str, &str)], cur: &str, width: f32) -> Option<String> {
-    let shown = list.iter().find(|(v, _)| *v == cur).map(|(_, l)| l.to_string()).unwrap_or_else(|| cur.to_string());
+    let shown = list.iter().find(|(v, _)| *v == cur).map(|(_, l)| tr(l)).unwrap_or_else(|| cur.to_string());
     let mut out = None;
     egui::ComboBox::from_id_salt(id).width(width).selected_text(shown).show_ui(ui, |ui| {
         for (v, l) in list {
-            if ui.selectable_label(*v == cur, *l).clicked() {
+            if ui.selectable_label(*v == cur, tr(l)).clicked() {
                 out = Some(v.to_string());
             }
         }
@@ -985,30 +1002,30 @@ fn controls_tab(ui: &mut egui::Ui, app: &mut App) {
         row(ui, "Rumble", "Controller vibration. Experimental: let us know if it causes problems.", |ui| {
             combo(ui, "rumble", config::RUMBLE_MODES, &mut app.s.rumble)
         });
-        ui.label(RichText::new(if app.pads.is_empty() { "No controller seen in the last session.".to_string() }
-                              else { format!("Controllers seen in the last session: {}", app.pads.join(" · ")) })
+        ui.label(RichText::new(tr(if app.pads.is_empty() { "No controller seen in the last session.".to_string() }
+                              else { format!("Controllers seen in the last session: {}", app.pads.join(" · ")) }))
             .color(MUTED).size(14.0));
     });
 
     section(ui, "Buttons");
-    ui.label(RichText::new("Keyboard: click Capture and press the key (Esc cancels); separate multiple keys with commas. \
-                            Key names follow US keyboard positions.").color(MUTED).size(14.0));
+    ui.label(RichText::new(tr("Keyboard: click Capture and press the key (Esc cancels); separate multiple keys with commas. \
+                            Key names follow US keyboard positions.")).color(MUTED).size(14.0));
     ui.add_space(4.0);
     card(ui, |ui| {
         egui::Grid::new("binds").num_columns(4).spacing(Vec2::new(14.0, 8.0)).striped(false).show(ui, |ui| {
             for h in ["PS3 button", "Keyboard", "Mouse", "Controller"] {
-                ui.label(RichText::new(h).font(title(15.0)).color(GOLD));
+                ui.label(RichText::new(tr(h)).font(title(15.0)).color(GOLD));
             }
             ui.end_row();
             for (i, (key, label)) in controls::CONTROLS.iter().enumerate() {
-                ui.label(RichText::new(*label).size(15.0));
+                ui.label(RichText::new(tr(*label)).size(15.0));
                 ui.horizontal(|ui| {
                     let mut kb = app.inp.get("keyboard", key).unwrap_or_default();
                     if ui.add(egui::TextEdit::singleline(&mut kb).desired_width(110.0)).changed() {
                         app.inp.set_str("keyboard", key, &kb);
                     }
                     let capturing = app.capture == Some(i);
-                    let b = egui::Button::new(RichText::new(if capturing { "Press…" } else { "Capture" }).size(13.5))
+                    let b = egui::Button::new(RichText::new(tr(if capturing { "Press…" } else { "Capture" })).size(13.5))
                         .fill(if capturing { CRIMSON } else { FIELD });
                     if ui.add(b).clicked() {
                         app.capture = if capturing { None } else { Some(i) };
@@ -1027,7 +1044,7 @@ fn controls_tab(ui: &mut egui::Ui, app: &mut App) {
             }
         });
         ui.add_space(6.0);
-        if ui.button("Restore default bindings").clicked() {
+        if ui.button(tr("Restore default bindings")).clicked() {
             app.inp.reset();
         }
     });
@@ -1090,7 +1107,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
     card(ui, |ui| {
         status_line(ui, &app.st_game);
         if app.st_game.ok {
-            ui.label(RichText::new("The game is already installed. Installing again keeps the current copy as game.old-….").color(MUTED).size(14.0));
+            ui.label(RichText::new(tr("The game is already installed. Installing again keeps the current copy as game.old-….")).color(MUTED).size(14.0));
         }
     });
     // already installed by an earlier version of the port: use it instead of installing again
@@ -1099,23 +1116,23 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
         let mut picked: Option<PathBuf> = None;
         card(ui, |ui| {
             if app.near.is_empty() {
-                ui.label(RichText::new("If an earlier version of the port installed the game, point to its folder: \
-                    the game (and its saves, settings and mods) are used as they are, nothing is installed again.")
+                ui.label(RichText::new(tr("If an earlier version of the port installed the game, point to its folder: \
+                    the game (and its saves, settings and mods) are used as they are, nothing is installed again."))
                     .color(MUTED).size(14.0));
             } else {
                 for p in app.near.clone() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Found: {}", p.display())).color(TEXT).size(14.5));
-                        if ui.add_enabled(!running, egui::Button::new("Use this one")).clicked() {
+                        ui.label(RichText::new(tr(format!("Found: {}", p.display()))).color(TEXT).size(14.5));
+                        if ui.add_enabled(!running, egui::Button::new(tr("Use this one"))).clicked() {
                             picked = Some(p.clone());
                         }
                     });
                 }
-                ui.label(RichText::new("Its game, saves, settings and mods are brought here; nothing is installed again.")
+                ui.label(RichText::new(tr("Its game, saves, settings and mods are brought here; nothing is installed again."))
                     .color(MUTED).size(13.5));
             }
             ui.add_space(4.0);
-            if ui.add_enabled(!running, egui::Button::new("Use an existing installation…")).clicked() {
+            if ui.add_enabled(!running, egui::Button::new(tr("Use an existing installation…"))).clicked() {
                 if let Some(f) = rfd::FileDialog::new().pick_folder() {
                     picked = Some(f);
                 }
@@ -1144,13 +1161,13 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
         }
         if jp_ok || cn_ok {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Language").color(TEXT).size(14.5));
-                ui.radio_value(&mut app.inst_lang, lang::Lang::En, RichText::new("English translation").size(14.5));
+                ui.label(RichText::new(tr("Language")).color(TEXT).size(14.5));
+                ui.radio_value(&mut app.inst_lang, lang::Lang::En, RichText::new(tr("English translation")).size(14.5));
                 if cn_ok {
-                    ui.radio_value(&mut app.inst_lang, lang::Lang::Cn, RichText::new("Chinese translation").size(14.5));
+                    ui.radio_value(&mut app.inst_lang, lang::Lang::Cn, RichText::new(tr("Chinese translation")).size(14.5));
                 }
                 if jp_ok {
-                    ui.radio_value(&mut app.inst_lang, lang::Lang::Jp, RichText::new("Japanese original only").size(14.5));
+                    ui.radio_value(&mut app.inst_lang, lang::Lang::Jp, RichText::new(tr("Japanese original only")).size(14.5));
                 }
             });
         }
@@ -1162,15 +1179,15 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
                 path_row(ui, "Chinese translation", "The Chinese translation patch 1.7 (.rar, .7z or .zip), or the extracted folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
             }
             lang::Lang::Jp => {
-                ui.label(RichText::new("No translation: the Japanese original. A translation can be added later from Home.").color(MUTED).size(14.0));
+                ui.label(RichText::new(tr("No translation: the Japanese original. A translation can be added later from Home.")).color(MUTED).size(14.0));
             }
         }
-        ui.label(RichText::new("You can switch language later on the Home page; each translation is installed once.").color(MUTED).size(13.0));
-        ui.label(RichText::new("The port includes neither the game nor the translations. English translation: majDima, Arcodeaus, jurxd, PauseForTheCat, TheEdgyNerd and contributors.").color(MUTED).size(13.0));
+        ui.label(RichText::new(tr("You can switch language later on the Home page; each translation is installed once.")).color(MUTED).size(13.0));
+        ui.label(RichText::new(tr("The port includes neither the game nor the translations. English translation: majDima, Arcodeaus, jurxd, PauseForTheCat, TheEdgyNerd and contributors.")).color(MUTED).size(13.0));
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Chinese translation (patch 1.7):").color(MUTED).size(13.0));
-            ui.hyperlink_to(RichText::new(format!("{CN_TRANSLATOR} (bilibili)")).size(13.0), CN_TRANSLATOR_URL);
-            ui.hyperlink_to(RichText::new("project page").size(13.0), CN_PROJECT_URL);
+            ui.label(RichText::new(tr("Chinese translation (patch 1.7):")).color(MUTED).size(13.0));
+            ui.hyperlink_to(RichText::new(tr(format!("{CN_TRANSLATOR} (bilibili)"))).size(13.0), CN_TRANSLATOR_URL);
+            ui.hyperlink_to(RichText::new(tr("project page")).size(13.0), CN_PROJECT_URL);
         });
     });
     ui.add_space(12.0);
@@ -1181,7 +1198,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
     };
     let ready = !running && !app.disc_path.trim().is_empty() && tr_path.as_ref().map(|p| !p.is_empty()).unwrap_or(true);
     ui.horizontal(|ui| {
-        let b = egui::Button::new(RichText::new("INSTALL").font(title(18.0)).color(if ready { Color32::WHITE } else { MUTED }))
+        let b = egui::Button::new(RichText::new(tr("INSTALL")).font(title(18.0)).color(if ready { Color32::WHITE } else { MUTED }))
             .fill(if ready { CRIMSON } else { FIELD })
             .stroke(Stroke::new(1.0, if ready { GOLD } else { LINE }))
             .min_size(Vec2::new(160.0, 42.0));
@@ -1200,7 +1217,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
             app.shaders_after_verify = true;   /* then the shaders compiled, when the files are good */
         }
         if running {
-            ui.label(RichText::new("Do not close the launcher while installing.").color(GOLD));
+            ui.label(RichText::new(tr("Do not close the launcher while installing.")).color(GOLD));
         }
     });
     if let Some(job) = app.job.clone() {
@@ -1208,15 +1225,15 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
             ui.add_space(10.0);
             ui.add(egui::ProgressBar::new(g.frac).fill(if g.error.is_some() { BAD } else { CRIMSON }).desired_height(22.0)
                 .text(RichText::new(format!("{:.0}%", g.frac * 100.0)).color(Color32::WHITE)));
-            ui.label(RichText::new(&g.step).font(title(16.0)).color(if g.error.is_some() { BAD } else { TEXT }));
+            ui.label(RichText::new(tr(&g.step)).font(title(16.0)).color(if g.error.is_some() { BAD } else { TEXT }));
             if let Some(e) = &g.error {
-                ui.label(RichText::new(format!("Error: {e}")).color(BAD));
+                ui.label(RichText::new(tr(format!("Error: {e}"))).color(BAD));
             }
             egui::Frame::new().fill(Color32::from_rgb(0x0E, 0x0A, 0x09)).stroke(Stroke::new(1.0, LINE))
                 .corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     for l in g.log.iter().rev().take(12).rev() {
-                        ui.label(RichText::new(l).monospace().size(12.5).color(MUTED));
+                        ui.label(RichText::new(tr(l)).monospace().size(12.5).color(MUTED));
                     }
                 });
         }
@@ -1246,15 +1263,15 @@ fn shader_progress(ui: &mut egui::Ui, app: &mut App) {
         ui.add(egui::ProgressBar::new(j.frac()).fill(CRIMSON).desired_height(20.0)
             .text(RichText::new(format!("{:.0}%", j.frac() * 100.0)).color(Color32::WHITE)));
         ui.horizontal(|ui| {
-            ui.label(RichText::new(j.line()).font(title(15.0)).color(TEXT));
-            if ui.add_enabled(!j.stopping(), egui::Button::new("Skip")).on_hover_text(
-                "Stop now and keep what was compiled: the rest compiles while you play (the first session may stutter).")
+            ui.label(RichText::new(tr(j.line())).font(title(15.0)).color(TEXT));
+            if ui.add_enabled(!j.stopping(), egui::Button::new(tr("Skip"))).on_hover_text(tr(
+                "Stop now and keep what was compiled: the rest compiles while you play (the first session may stutter)."))
                 .clicked() {
                 j.stop();
             }
         });
     } else if let Some((ok, m)) = &j.ended {
-        ui.label(RichText::new(m).font(title(15.0)).color(if *ok { GOLD } else { BAD }));
+        ui.label(RichText::new(tr(m)).font(title(15.0)).color(if *ok { GOLD } else { BAD }));
     }
 }
 
@@ -1264,11 +1281,11 @@ fn shader_section(ui: &mut egui::Ui, app: &mut App) {
     ui.add_space(10.0);
     section(ui, "Shaders");
     card(ui, |ui| {
-        ui.label(RichText::new("Compiles the game's shaders ahead of time, in the background (no window), so the first \
+        ui.label(RichText::new(tr("Compiles the game's shaders ahead of time, in the background (no window), so the first \
             session does not stutter while it builds them. It runs on its own after an install; it can be stopped \
-            at any point and run again later to finish.").color(MUTED).size(14.0));
+            at any point and run again later to finish.")).color(MUTED).size(14.0));
         ui.add_space(6.0);
-        let b = egui::Button::new(RichText::new(if running { "Compiling…" } else { "Compile shaders" }).color(Color32::WHITE))
+        let b = egui::Button::new(RichText::new(tr(if running { "Compiling…" } else { "Compile shaders" })).color(Color32::WHITE))
             .fill(CRIMSON).stroke(Stroke::new(1.0, GOLD));
         if ui.add_enabled(!running && app.st_game.ok && app.game.is_none(), b).clicked() {
             start_shaders(app);
@@ -1319,10 +1336,10 @@ fn verify_section(ui: &mut egui::Ui, app: &mut App) {
     ui.add_space(10.0);
     section(ui, "Game files");
     card(ui, |ui| {
-        ui.label(RichText::new("Compares every file of the installed game with the disc's. A damaged dump or extraction \
-            can make the game hang while loading (a loud looping sound, a black screen).").color(MUTED).size(14.0));
+        ui.label(RichText::new(tr("Compares every file of the installed game with the disc's. A damaged dump or extraction \
+            can make the game hang while loading (a loud looping sound, a black screen).")).color(MUTED).size(14.0));
         ui.add_space(6.0);
-        let b = egui::Button::new(RichText::new(if running { "Checking…" } else { "Verify game files" }).color(Color32::WHITE))
+        let b = egui::Button::new(RichText::new(tr(if running { "Checking…" } else { "Verify game files" })).color(Color32::WHITE))
             .fill(CRIMSON).stroke(Stroke::new(1.0, GOLD));
         if ui.add_enabled(!running && app.st_game.ok, b).clicked() {
             start_verify(app);
@@ -1334,13 +1351,13 @@ fn verify_section(ui: &mut egui::Ui, app: &mut App) {
             let bad = g.error.is_some();
             ui.add(egui::ProgressBar::new(g.frac).fill(if bad { BAD } else { CRIMSON }).desired_height(20.0)
                 .text(RichText::new(format!("{:.0}%", g.frac * 100.0)).color(Color32::WHITE)));
-            ui.label(RichText::new(&g.step).font(title(15.0)).color(if bad { BAD } else if g.done { GOLD } else { TEXT }));
+            ui.label(RichText::new(tr(&g.step)).font(title(15.0)).color(if bad { BAD } else if g.done { GOLD } else { TEXT }));
             if g.done && bad {
                 egui::Frame::new().fill(Color32::from_rgb(0x0E, 0x0A, 0x09)).stroke(Stroke::new(1.0, LINE))
                     .corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         for l in g.log.iter().filter(|l| l.contains(": ")).take(12) {
-                            ui.label(RichText::new(l).monospace().size(12.5).color(MUTED));
+                            ui.label(RichText::new(tr(l)).monospace().size(12.5).color(MUTED));
                         }
                     });
             }
@@ -1436,17 +1453,17 @@ fn mods_tab(ui: &mut egui::Ui, app: &mut App) {
     let root = app.lay.mods();
     let _ = std::fs::create_dir_all(&root);
     ui.label(
-        RichText::new(
+        RichText::new(tr(
             "Each mod is a folder here. Its files take the place of the game's files with the same name \
              (or the same path under USRDIR, e.g. bin/shader/sh_iori_ps3.par) every time the game starts. \
-             Nothing is copied over the game, so turning a mod off is enough to undo it.",
+             Nothing is copied over the game, so turning a mod off is enough to undo it."),
         )
         .color(MUTED)
         .size(14.0),
     );
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if ui.button("Add mod (.zip)…").clicked() {
+        if ui.button(tr("Add mod (.zip)…")).clicked() {
             if let Some(z) = rfd::FileDialog::new().add_filter("Mod archive", &["zip", "7z", "rar"]).pick_file() {
                 match add_mod_zip(&root, &z) {
                     Ok(n) => app.flash(&format!("Added \"{n}\". It is used the next time the game starts.")),
@@ -1454,14 +1471,14 @@ fn mods_tab(ui: &mut egui::Ui, app: &mut App) {
                 }
             }
         }
-        if ui.button("Open mods folder").clicked() {
+        if ui.button(tr("Open mods folder")).clicked() {
             let _ = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&root).spawn();
         }
     });
     ui.add_space(10.0);
     let mods = list_mods(&root);
     if mods.is_empty() {
-        ui.label(RichText::new("No mods yet.").color(MUTED).size(14.5));
+        ui.label(RichText::new(tr("No mods yet.")).color(MUTED).size(14.5));
         return;
     }
     for m in mods {
@@ -1481,22 +1498,22 @@ fn mods_tab(ui: &mut egui::Ui, app: &mut App) {
                             app.flash(&format!("Could not switch it: {e}"));
                         }
                     }
-                    ui.label(RichText::new(format!("{} file(s)", m.files)).color(MUTED).size(13.5));
+                    ui.label(RichText::new(tr(format!("{} file(s)", m.files))).color(MUTED).size(13.5));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Open").clicked() {
+                        if ui.button(tr("Open")).clicked() {
                             let _ = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&m.dir).spawn();
                         }
                     });
                 });
                 if let Some(n) = &m.note {
-                    ui.label(RichText::new(n).color(MUTED).size(13.0));
+                    ui.label(RichText::new(tr(n)).color(MUTED).size(13.0));
                 }
             });
         ui.add_space(6.0);
     }
     ui.add_space(4.0);
     ui.label(
-        RichText::new("Which files a mod changed is written at the top of the Log tab after a session ([mods] lines).")
+        RichText::new(tr("Which files a mod changed is written at the top of the Log tab after a session ([mods] lines)."))
             .color(MUTED)
             .size(13.0),
     );
@@ -1504,16 +1521,16 @@ fn mods_tab(ui: &mut egui::Ui, app: &mut App) {
 
 fn log(ui: &mut egui::Ui, app: &mut App) {
     ui.horizontal(|ui| {
-        if ui.button("Reload").clicked() {
+        if ui.button(tr("Reload")).clicked() {
             app.reload_log();
         }
-        if ui.checkbox(&mut app.log_quiet, "Hide routine lines").changed() {
+        if ui.checkbox(&mut app.log_quiet, tr("Hide routine lines")).changed() {
             app.reload_log();
         }
-        if ui.button("Open logs folder").clicked() {
+        if ui.button(tr("Open logs folder")).clicked() {
             let _ = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(app.lay.work.join("logs")).spawn();
         }
-        if ui.button("Copy").clicked() {
+        if ui.button(tr("Copy")).clicked() {
             ui.ctx().copy_text(app.log_text.clone());
             app.flash("Log copied.");
         }

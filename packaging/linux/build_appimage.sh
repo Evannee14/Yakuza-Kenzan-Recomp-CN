@@ -168,6 +168,7 @@ EOF
 cp "$D/packaging/linux/kenzan.png" "$APP/kenzan.png"
 ln -sf kenzan.png "$APP/.DirIcon"
 cp "$D/launcher/assets/OFL-ShipporiMincho.txt" "$APP/usr/share/licenses/"
+cp "$D/launcher/assets/OFL-NotoSerifSC.txt" "$APP/usr/share/licenses/"
 
 echo "== AppImage"
 RUNTIME=$OUT/runtime-x86_64
