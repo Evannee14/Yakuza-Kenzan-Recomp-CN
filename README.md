@@ -25,8 +25,8 @@ or the upstream page.*
 
 - 日版 PS3 光盘 **BLJM60064**（v1.00）的解密镜像（`.iso`）或解压后的文件夹<br>
   *The Japanese PS3 disc **BLJM60064** (v1.00), as a decrypted `.iso` or its extracted folder.*
-- 中文：**中文汉化补丁 1.7**，请到汉化作者的页面下载：https://www.bilibili.com/video/BV1R4smziEGh<br>
-  *Chinese: **Chinese translation patch 1.7**, from the translator's page (link above).*
+- 中文：**中文汉化补丁 1.8**（1.7 也可使用），请到汉化作者的页面下载：https://www.bilibili.com/video/BV1R4smziEGh<br>
+  *Chinese: **Chinese translation patch 1.8** (1.7 also works), from the translator's page (link above).*
 - 英文（可选）：英文翻译补丁（majDima 等），从 ModDB 下载：https://www.moddb.com/mods/ry-ga-gotoku-kenzan-english-translation-patch<br>
   *English (optional): the English translation patch by majDima and team, from ModDB (link above).*
 - Windows 10/11 64 位，支持 AVX2 的 CPU（Intel 四代 / AMD Ryzen 及以上），支持 Vulkan 的显卡，16 GB 内存，约 25 GB 硬盘空间<br>
@@ -95,7 +95,7 @@ controls and mods are kept.*
 
 ## 鸣谢 · Credits
 
-- **中文汉化 · Chinese translation**（补丁 1.7 · patch 1.7）：**[\_\_\_不能说的秘密\_\_\_](https://space.bilibili.com/479464750)**
+- **中文汉化 · Chinese translation**（补丁 1.7 / 1.8 · patches 1.7 and 1.8）：**[\_\_\_不能说的秘密\_\_\_](https://space.bilibili.com/479464750)**
   （[汉化项目页面 · project page](https://www.bilibili.com/video/BV1R4smziEGh)）。经作者授权使用 · used with the
   translator's permission.
 - **原移植项目 · The original port**：[IvanBarbosaFilho/Yakuza-Kenzan-Recomp](https://github.com/IvanBarbosaFilho/Yakuza-Kenzan-Recomp)

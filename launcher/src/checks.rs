@@ -63,7 +63,7 @@ pub fn port(lay: &crate::layout::Layout, fps: &str) -> Status {
     if lang != crate::lang::Lang::En && !crate::lang::jp_ready(lay) {
         return Status { ok: false, text: "The package's Japanese files are missing".into() };
     }
-    if lang == crate::lang::Lang::Cn && !crate::lang::cn_patch_file(lay).is_file() {
+    if lang == crate::lang::Lang::Cn && !crate::lang::cn_patch_for(lay).is_file() {
         return Status { ok: false, text: "The package's Chinese text patch is missing".into() };
     }
     let (module, eboot) = lay.mode(fps, lang);
@@ -87,7 +87,10 @@ pub fn language(lay: &crate::layout::Layout) -> Status {
         Lang::Cn if !japanese_game_ready(&lay.data) => {
             Status { ok: false, text: "Chinese: the game still has the English translation in it".into() }
         }
-        Lang::Cn => Status { ok: true, text: "Chinese (fan translation)".into() },
+        Lang::Cn => match chinese_version(&lay.data) {
+            Some(v) => Status { ok: true, text: format!("Chinese (fan translation, patch {v})") },
+            None => Status { ok: true, text: "Chinese (fan translation)".into() },
+        },
     }
 }
 

@@ -372,8 +372,8 @@ pub(crate) fn make_translation(patch: &Path, tmp: &Path, tr_new: &Path, p: &Shar
 
 /// The Chinese patches this port knows, by the SHA-1 prefix of their bin/fontpar/font.par (the
 /// Chinese font: the file that must match the in-program text the engine writes from the
-/// package's text patch, lang::cn_patch_file).
-const KNOWN_CN_FONTS: &[(&str, &str)] = &[("f878b5c64d076a1f", "Chinese translation patch 1.7")];
+/// package's text patch for that version, lang::cn_patch_file).
+const KNOWN_CN_FONTS: &[(&str, &str)] = &[("f878b5c64d076a1f", "1.7"), ("b82c3aff09bb5073", "1.8")];
 
 /// The folder holding the Chinese patch's USRDIR (the archive has 补丁1.7/PS3_GAME/USRDIR).
 fn find_cn_root(dir: &Path, depth: u32) -> Option<PathBuf> {
@@ -428,10 +428,10 @@ pub(crate) fn make_chinese(patch: &Path, tmp: &Path, stage: &Path, p: &Shared) -
     let Some((_, version)) = KNOWN_CN_FONTS.iter().find(|(h, _)| *h == font) else {
         return Err(format!(
             "this is not a Chinese translation this port knows (its font is {font}): use the Chinese \
-             translation patch 1.7 (its .rar, or the extracted folder)"
+             translation patch {} (its .rar, or the extracted folder)", crate::lang::CN_LATEST
         ));
     };
-    note(p, format!("{version} (font {font})"));
+    note(p, format!("Chinese translation patch {version} (font {font})"));
 
     set(p, "Preparing the Chinese translation…", 0.89);
     let disc = crate::verify::disc_index();
@@ -481,7 +481,7 @@ pub(crate) fn make_chinese(patch: &Path, tmp: &Path, stage: &Path, p: &Shared) -
         return Err("the Chinese translation changes no file of the game".into());
     }
     note(p, format!("{kept} Chinese translation files ({same} more are as on the disc and left out)"));
-    fs::write(stage.join("patch.txt"), format!("{version}\nfont {font}\n{kept} files\n")).map_err(|e| e.to_string())?;
+    fs::write(stage.join("patch.txt"), format!("Chinese translation patch {version}\nfont {font}\n{kept} files\n")).map_err(|e| e.to_string())?;
     if tmp.exists() {
         let _ = fs::remove_dir_all(tmp);
     }

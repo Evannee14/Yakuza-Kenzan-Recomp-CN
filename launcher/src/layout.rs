@@ -147,7 +147,7 @@ impl Layout {
             }
             _ => None,
         };
-        let text_patch = (lang == crate::lang::Lang::Cn).then(|| crate::lang::cn_patch_file(self).display().to_string());
+        let text_patch = (lang == crate::lang::Lang::Cn).then(|| crate::lang::cn_patch_for(self).display().to_string());
         let Some(app) = &self.app else {
             let mut cmd = Command::new("bash");
             cmd.arg(self.data.join("run.sh")).current_dir(&self.data);

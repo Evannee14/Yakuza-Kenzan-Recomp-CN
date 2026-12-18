@@ -24,10 +24,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The Chinese translation's author (patch 1.7) and its pages, for the credits.
+/// The Chinese translation's author and its pages, for the credits.
 const CN_TRANSLATOR: &str = "___不能说的秘密___";
 const CN_TRANSLATOR_URL: &str = "https://space.bilibili.com/479464750";
 const CN_PROJECT_URL: &str = "https://www.bilibili.com/video/BV1R4smziEGh";
+/// The English translation's own page (majDima and team, on ModDB): where to get the patch.
+const EN_PATCH_URL: &str = "https://www.moddb.com/mods/ry-ga-gotoku-kenzan-english-translation-patch";
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -823,6 +825,17 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
             }
         }
         ui.label(RichText::new(tr("Your saves work in every language.")).color(MUTED).size(13.5));
+        // an older Chinese patch is installed: offer the newest (it replaces the installed one)
+        if let Some(v) = lang::chinese_version(&app.root).filter(|v| v.as_str() != lang::CN_LATEST) {
+            if cn_edition && app.lang_ask != Some(lang::Lang::Cn) {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr(format!("Chinese translation patch {v} is installed; patch {} is out.", lang::CN_LATEST)))
+                    .color(GOLD).size(14.0));
+                if ui.add_enabled(!running, egui::Button::new(RichText::new(tr("Update the Chinese translation…")).size(15.0))).clicked() {
+                    app.lang_ask = Some(lang::Lang::Cn);
+                }
+            }
+        }
         match app.lang_ask {
             Some(lang::Lang::Jp) => {
                 ui.add_space(6.0);
@@ -845,6 +858,7 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
                 ui.label(RichText::new(tr("The game was installed without the translation. Point to the community English \
                     translation (the same archive the Install page asks for) to add it.")).color(TEXT).size(14.0));
                 path_row(ui, "English translation", "The patch archive (.7z or .zip), or its folder with USRDIR and PARAM.SFO.", &mut app.patch_path, &["7z", "zip", "rar"], !running);
+                ui.hyperlink_to(RichText::new(tr("Get the English translation patch from ModDB →")).size(14.0), EN_PATCH_URL);
                 let ok = !running && !app.patch_path.trim().is_empty();
                 if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Add the translation")).size(15.0))).clicked() {
                     let p: install::Shared = Default::default();
@@ -856,8 +870,13 @@ fn language_card(ui: &mut egui::Ui, app: &mut App) {
             }
             Some(lang::Lang::Cn) => {
                 ui.add_space(6.0);
-                ui.label(RichText::new(tr("The Chinese translation is not installed yet. Point to the Chinese translation patch \
-                    1.7 (its .rar) or its extracted folder; it is installed beside the game (about 3.4 GB)."))
+                ui.label(RichText::new(tr(if lang::has_chinese(&app.root) {
+                    format!("Point to the Chinese translation patch {} (its .rar) or its extracted folder; it replaces \
+                        the installed one, beside the game (about 3.4 GB).", lang::CN_LATEST)
+                } else {
+                    format!("The Chinese translation is not installed yet. Point to the Chinese translation patch \
+                        {} (its .rar) or its extracted folder; it is installed beside the game (about 3.4 GB).", lang::CN_LATEST)
+                }))
                     .color(TEXT).size(14.0));
                 path_row(ui, "Chinese translation", "The patch archive (.rar, .7z or .zip), or its folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
                 ui.hyperlink_to(RichText::new(tr("Get the Chinese translation patch from the translator's page →")).size(14.0), CN_PROJECT_URL);
@@ -1175,9 +1194,10 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
         match app.inst_lang {
             lang::Lang::En => {
                 path_row(ui, "English translation", "The community patch archive (.7z or .zip), or the extracted folder with USRDIR and PARAM.SFO.", &mut app.patch_path, &["7z", "zip", "rar"], !running);
+                ui.hyperlink_to(RichText::new(tr("Get the English translation patch from ModDB →")).size(14.0), EN_PATCH_URL);
             }
             lang::Lang::Cn => {
-                path_row(ui, "Chinese translation", "The Chinese translation patch 1.7 (.rar, .7z or .zip), or the extracted folder with USRDIR.", &mut app.cn_path, &["rar", "7z", "zip"], !running);
+                path_row(ui, "Chinese translation", &format!("The Chinese translation patch {} (.rar, .7z or .zip), or the extracted folder with USRDIR.", lang::CN_LATEST), &mut app.cn_path, &["rar", "7z", "zip"], !running);
                 ui.hyperlink_to(RichText::new(tr("Get the Chinese translation patch from the translator's page →")).size(14.0), CN_PROJECT_URL);
             }
             lang::Lang::Jp => {
@@ -1187,7 +1207,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
         ui.label(RichText::new(tr("You can switch language later on the Home page; each translation is installed once.")).color(MUTED).size(13.0));
         ui.label(RichText::new(tr("The port includes neither the game nor the translations. English translation: majDima, Arcodeaus, jurxd, PauseForTheCat, TheEdgyNerd and contributors.")).color(MUTED).size(13.0));
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(tr("Chinese translation (patch 1.7):")).color(MUTED).size(13.0));
+            ui.label(RichText::new(tr("Chinese translation:")).color(MUTED).size(13.0));
             ui.hyperlink_to(RichText::new(tr(format!("{CN_TRANSLATOR} (bilibili)"))).size(13.0), CN_TRANSLATOR_URL);
             ui.hyperlink_to(RichText::new(tr("project page")).size(13.0), CN_PROJECT_URL);
         });

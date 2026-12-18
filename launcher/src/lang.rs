@@ -82,15 +82,31 @@ pub fn chinese_ready(data: &Path) -> bool {
     has_chinese(data) && japanese_game_ready(data)
 }
 
-/// The Chinese text patch (tools/text_patch.py): chinese/ beside the package's modules, or
-/// work/textpatch in a dev tree.
-pub fn cn_patch_file(lay: &crate::layout::Layout) -> PathBuf {
-    if lay.app.is_some() { lay.modules.join("chinese").join("kenzan_cn.txt") } else { lay.work.join("textpatch").join("kenzan_cn.txt") }
+/// The newest Chinese patch the package has a text patch for: what the Install and Home pages ask for.
+/// An installed older one keeps its own text patch (its font must match its in-program text).
+pub const CN_LATEST: &str = "1.8";
+
+/// The version of the installed Chinese translation: the last word of patch.txt's first line.
+pub fn chinese_version(data: &Path) -> Option<String> {
+    let t = fs::read_to_string(chinese_dir(data).join("patch.txt")).ok()?;
+    t.lines().next()?.split_whitespace().last().map(String::from)
 }
 
-/// The package can play Chinese: the Japanese files and the text patch are there.
+/// The Chinese text patch of one patch version (tools/text_patch.py): kenzan_cn_<version>.txt in
+/// chinese/ beside the package's modules, or in work/textpatch in a dev tree.
+pub fn cn_patch_file(lay: &crate::layout::Layout, version: &str) -> PathBuf {
+    let name = format!("kenzan_cn_{version}.txt");
+    if lay.app.is_some() { lay.modules.join("chinese").join(name) } else { lay.work.join("textpatch").join(name) }
+}
+
+/// The text patch for the installed Chinese translation (the newest when none is installed).
+pub fn cn_patch_for(lay: &crate::layout::Layout) -> PathBuf {
+    cn_patch_file(lay, &chinese_version(&lay.data).unwrap_or_else(|| CN_LATEST.to_string()))
+}
+
+/// The package can play Chinese: the Japanese files and the newest text patch are there.
 pub fn cn_package_ready(lay: &crate::layout::Layout) -> bool {
-    jp_ready(lay) && cn_patch_file(lay).is_file()
+    jp_ready(lay) && cn_patch_file(lay, CN_LATEST).is_file()
 }
 
 /// The Chinese translation archive (or its folder) -> translation-cn/, replacing an earlier one.
