@@ -147,6 +147,16 @@ impl Layout {
             }
             _ => None,
         };
+        // the glossary hint's picture, which the Chinese patch leaves in Japanese: written once; without
+        // it the game plays the same, so a failure only goes to the log
+        let label = if lang == crate::lang::Lang::Cn {
+            crate::cn_label::apply(&crate::lang::chinese_dir(&self.data)).err()
+        } else {
+            None
+        };
+        // the in-game menu, the save list and the message dialogs (engine vk_overlay_i18n.h): Chinese
+        // with the Chinese game, or when this window is in Chinese
+        let ui_zh = lang == crate::lang::Lang::Cn || crate::i18n::zh();
         let text_patch = (lang == crate::lang::Lang::Cn).then(|| crate::lang::cn_patch_for(self).display().to_string());
         let Some(app) = &self.app else {
             let mut cmd = Command::new("bash");
@@ -167,6 +177,9 @@ impl Layout {
             }
             if let Some(t) = &text_patch {
                 cmd.env("PS3_TEXT_PATCH", t);
+            }
+            if ui_zh {
+                cmd.env("PS3_UI_LANG", "zh");
             }
             for (k, v) in env {
                 cmd.env(k, v);
@@ -207,7 +220,14 @@ impl Layout {
         let mut cmd = Command::new(ldso);
         #[cfg(not(windows))]
         cmd.arg("--library-path").arg(libpath).arg(&self.exe).arg(&eboot);
+        if let Some(e) = label {
+            use std::io::Write;
+            let _ = writeln!(&err, "[launcher] the Chinese glossary label was not written: {e}");
+        }
         cmd.current_dir(w).stdout(Stdio::from(out)).stderr(Stdio::from(err));
+        if ui_zh {
+            cmd.env("PS3_UI_LANG", "zh");
+        }
         let p = |x: &Path| x.display().to_string();
         let fixed: Vec<(&str, String)> = vec![
             ("PS3_VFS_ROOT", p(&self.game())),

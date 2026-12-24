@@ -86,8 +86,6 @@ controls and mods are kept.*
   *Windows only for now.*
 - 麻将和乌龟赛跑小游戏内置的文字暂时为英文。<br>
   *The mahjong and turtle-race minigames' built-in text is still in English.*
-- 游戏内设置菜单（F2）暂为英文。<br>
-  *The in-game settings menu (F2) is in English.*
 
 遇到问题请 [提交 issue](../../issues)，并附上日志 `work/logs/last_run_err.txt`（启动器“日志”页可查看）。
 

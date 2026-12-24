@@ -4,6 +4,7 @@
 
 mod art;
 mod checks;
+mod cn_label;
 mod config;
 mod controls;
 mod install;
