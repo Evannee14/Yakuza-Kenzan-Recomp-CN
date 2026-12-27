@@ -2764,6 +2764,15 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
     s_upload_atlas = 0;
     s_upload_modded = 0;
     if (!nlv || !lv[0].tl.face_bytes) return 0;
+    {   /* PS3_BUTTON_ICONS_LOG=1: each small square texture's size and format once (finding a title's button pictures) */
+        static int lg = -1; static u32 seen[64]; static int ns;
+        if (lg < 0) { const char* e = getenv("PS3_BUTTON_ICONS_LOG"); lg = e && *e == '1'; }
+        if (lg && w == h && w <= 128u && ns < 64) {
+            const u32 k = (w << 16) | ((u32)lv[0].tl.fmt << 8) | (fmt & 0xFFu);
+            int i = 0; while (i < ns && seen[i] != k) i++;
+            if (i == ns) { seen[ns++] = k; fprintf(stderr, "[button icons] texture %ux%u fmt 0x%02X (layout %u) levels %u\n", w, h, fmt & 0xFFu, (u32)lv[0].tl.fmt, nlv); }
+        }
+    }
     /* A volume: every slice of every level decoded and uploaded on its own.
      * inFAMOUS 2's occlusion volumes read an 8x8x8 cone LUT; uploaded as its
      * first slice and sampled in 2D it darkened whole boxes round every prop. */
@@ -2879,9 +2888,21 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
                 eng_texdump(location, offset, fmt, w, h, tl, mod_key);
                 if (mod_key) eng_texmod_dump(mod_key, location, offset, fmt, w, h, tl);
                 /* The button-prompt atlas: redrawn for the controller in use
-                 * (one 512x256 ARGB compare for anything else). */
-                if (!cube && tl->fmt == RSX_TEXFMT_R8G8B8A8 && w == 512u && h == 256u)
+                 * (one 512x256 ARGB compare for anything else; (Kenzan) a
+                 * 128x128 button sheet with its mips). */
+                if (!cube && tl->fmt == RSX_TEXFMT_R8G8B8A8 &&
+                    ((w == 512u && h == 256u) || (w == 128u && h == 128u)))
                     s_upload_atlas = rsx_button_icons_upload(fmt, w, h, nlv, g.tex_staging, tl->dst_row_bytes);
+            }
+            /* (Kenzan) 2 = level 0 was redrawn: every mip is made from it (the guest's
+             * mips still show the PlayStation glyphs), the previous level kept packed. */
+            static u8* s_icon_prev; static u32 s_icon_pw, s_icon_ph;
+            if (s_upload_atlas == 2 && f == 0 && tl->dst_row_bytes == lv[m].w * 4u) {
+                if (m > 0 && s_icon_prev && s_icon_pw >= lv[m].w && s_icon_ph >= lv[m].h)
+                    eng_rgba_half(s_icon_prev, s_icon_pw, s_icon_ph, g.tex_staging, lv[m].w, lv[m].h);
+                u8* np = (u8*)realloc(s_icon_prev, (size_t)lv[m].w * lv[m].h * 4u);
+                if (np) { s_icon_prev = np; memcpy(np, g.tex_staging, (size_t)lv[m].w * lv[m].h * 4u);
+                          s_icon_pw = lv[m].w; s_icon_ph = lv[m].h; }
             }
             g.be->texture_upload(g.be->user, handle, f, m, lv[m].w, lv[m].h,
                                  g.tex_staging, tl->dst_row_bytes, tl->rows);

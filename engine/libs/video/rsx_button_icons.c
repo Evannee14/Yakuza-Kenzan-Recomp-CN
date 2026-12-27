@@ -817,9 +817,119 @@ uint32_t rsx_button_icons_frame(void)
     return s_gen;
 }
 
+/* ---- (Kenzan) the button sheet -----------------------------------------------
+ *
+ * Ryu ga Gotoku Kenzan! draws its prompts' buttons (the dialogue's choices, the
+ * HUD) from one 128x128 A4R4G4B4 sheet with 8 mips, bin/sprite/2d_cf_icom_button
+ * in the game's files: glossy discs and plates, dark blue-grey with a gold rim,
+ * the symbol in its colour; drawn as they are (not tinted). Known by an FNV-1a of
+ * its level 0's alpha (4 bits a texel, so the decode's expansion does not matter):
+ * the copy the game loads, and the file as it is on the disc (they differ in a
+ * few texels). Redrawn in the same boxes and style -- a dark disc or plate, a
+ * gold rim, the Xbox letter in its colour or the key's name -- and every mip made
+ * from the new level 0 (rsx_button_icons_upload returns 2 for that). */
+static const char* pad_label(int in, char* buf, size_t n);
+typedef struct { short x0, y0, x1, y1; signed char ctl; unsigned char kind; } KzBox;
+static const KzBox kKzBoxes[] = {
+    {  2,  2,  39,  39, PIM_CIRCLE,   K_FACE },
+    { 44,  2,  81,  39, PIM_TRIANGLE, K_FACE },
+    {  2, 44,  39,  81, PIM_CROSS,    K_FACE },
+    { 44, 44,  81,  81, PIM_SQUARE,   K_FACE },
+    { 85, 46, 124,  81, PIM_R2,       K_SHOULDER },
+    {  1, 88,  40, 123, PIM_R1,       K_SHOULDER },
+    { 43, 88,  82, 123, PIM_L1,       K_SHOULDER },
+    { 85, 88, 124, 123, PIM_L2,       K_SHOULDER },
+};
+static const float kKzDisc[3] = { 0.13f, 0.19f, 0.27f };
+static const float kKzRim[3]  = { 0.86f, 0.76f, 0.47f };
+
+static int kz_is_sheet(const uint8_t* px, uint32_t row)
+{
+    uint32_t h = 2166136261u;
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 128; x++) { h ^= (uint32_t)(px[(size_t)y * row + (size_t)x * 4 + 3] >> 4); h *= 16777619u; }
+    return h == 0xdcc65c20u || h == 0xe63a7361u;
+}
+
+/* Clears the box (and its one-texel margin) to transparent, the rim's colour so
+ * filtering adds no dark fringe, then draws sc over it. */
+static void kz_render(uint8_t* px, uint32_t row, const KzBox* k, const Scene* sc)
+{
+    const IconBox b = { k->x0, k->y0, k->x1, k->y1, k->ctl, k->kind };
+    for (int y = k->y0 - 1; y <= k->y1 + 1; y++)
+        for (int x = k->x0 - 1; x <= k->x1 + 1; x++) {
+            if (x < 0 || y < 0 || x > 127 || y > 127) continue;
+            uint8_t* d = px + (size_t)y * row + (size_t)x * 4;
+            d[0] = d[1] = d[2] = 0; d[3] = 0;
+        }
+    render(px, row, &b, sc);
+}
+
+static const float* kz_face_col(int in)
+{
+    return in == 0 ? kColA : in == 1 ? kColB : in == 2 ? kColX : in == 3 ? kColY : kWhite;
+}
+
+static void kz_disc(Scene* sc, const KzBox* k)
+{
+    const float cx = (k->x0 + k->x1 + 1) * 0.5f, cy = (k->y0 + k->y1 + 1) * 0.5f;
+    const float r = (float)(k->x1 - k->x0 + 1) * 0.5f - 0.5f;
+    disc(sc, OP_FILL, cx, cy, r, kKzRim);
+    disc(sc, OP_FILL, cx, cy, r - 2.2f, kKzDisc);
+}
+
+static void kz_plate(Scene* sc, const KzBox* k)
+{
+    const float x0 = k->x0 + 0.5f, y0 = k->y0 + 0.5f, x1 = k->x1 + 0.5f, y1 = k->y1 + 0.5f;
+    const float r = (y1 - y0) * 0.28f;
+    rrect(sc, OP_FILL, x0, y0, x1, y1, r, r, kKzRim);
+    rrect(sc, OP_FILL, x0 + 2.2f, y0 + 2.2f, x1 - 2.2f, y1 - 2.2f, r - 2.0f, r - 2.0f, kKzDisc);
+}
+
+/* One box for the mode: 1 drawn, 0 nothing bound (the original stays). */
+static int kz_draw_box(uint8_t* px, uint32_t row, const KzBox* k, int mode, const PadInputMap* m)
+{
+    Scene sc; sc.n = sc.ns = 0;
+    char l[16];
+    const float x0 = k->x0, y0 = k->y0, x1 = k->x1 + 1, y1 = k->y1 + 1;
+    const float w = x1 - x0, h = y1 - y0, cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+    const float* ink = kWhite;
+    if (mode == PS3_ICONS_XBOX) {
+        const int in = first_bit(m->pad[k->ctl]);
+        if (in < 0) return 0;
+        pad_label(in, l, sizeof l);
+        if (in <= 3) ink = kz_face_col(in);
+    } else {
+        const int vk = first_key(m, k->ctl);
+        if (vk < 0) return 0;                                   /* (a mouse button: the original stays) */
+        key_label((unsigned)vk, 0, l, sizeof l);
+    }
+    if (k->kind == K_FACE) kz_disc(&sc, k); else kz_plate(&sc, k);
+    const size_t n = strlen(l);
+    const float th = h * (n <= 1 ? 0.56f : n == 2 ? 0.42f : 0.32f), hw = w * (n <= 1 ? 0.24f : 0.34f);
+    text(&sc, OP_FILL, ink, l, cx - hw, cy - th * 0.5f, cx + hw, cy + th * 0.5f, th, n <= 1 ? 2.0f : 1.7f);
+    kz_render(px, row, k, &sc);
+    return 1;
+}
+
+static void kz_draw(uint8_t* px, uint32_t row, int mode, const PadInputMap* m)
+{
+    for (size_t i = 0; i < sizeof kKzBoxes / sizeof kKzBoxes[0]; i++) kz_draw_box(px, row, &kKzBoxes[i], mode, m);
+}
+
 int rsx_button_icons_upload(uint32_t fmt, uint32_t w, uint32_t h, uint32_t levels,
                             uint8_t* rgba, uint32_t row_bytes)
 {
+    if (w == 128u && h == 128u && rgba && row_bytes >= 128u * 4u) {
+        if (!kz_is_sheet(rgba, row_bytes)) return 0;
+        static int kz_logged;
+        if (!kz_logged) { kz_logged = 1; fprintf(stderr, "[button icons] button sheet found (mode %s)\n",
+                                                 s_effective == PS3_ICONS_XBOX ? "xbox" : s_effective == PS3_ICONS_KEYBOARD ? "keyboard" : "playstation"); }
+        if (s_effective != PS3_ICONS_XBOX && s_effective != PS3_ICONS_KEYBOARD) return 1;
+        kz_draw(rgba, row_bytes, s_effective, &s_map);
+        (void)levels; (void)fmt;
+        return 2;
+    }
     if ((fmt & 0x9Fu) != 0x85u || w != ATLAS_W || h != ATLAS_H || !rgba || row_bytes < ATLAS_W * 4u) return 0;
     if (!is_atlas(rgba, row_bytes)) return 0;
     static int logged;
@@ -892,6 +1002,14 @@ int rsx_button_icons_image(uint32_t fmt, uint32_t w, uint32_t h, const uint8_t* 
     if (bytes < need) return 0;
     uint32_t hsh = 2166136261u;
     for (uint32_t i = 0; i < need; i++) { hsh ^= blocks[i]; hsh *= 16777619u; }
+    {   /* PS3_BUTTON_ICONS_LOG=1: every distinct candidate once (size, format, hash), to learn a title's pictures */
+        static int lg = -1; static uint32_t seen[256]; static int nseen;
+        if (lg < 0) { const char* e = getenv("PS3_BUTTON_ICONS_LOG"); lg = e && *e == '1'; }
+        if (lg && nseen < 256) {
+            int k = 0; while (k < nseen && seen[k] != hsh) k++;
+            if (k == nseen) { seen[nseen++] = hsh; fprintf(stderr, "[button icons] candidate %ux%u fmt 0x%02X fnv 0x%08x\n", w, h, f, hsh); }
+        }
+    }
     for (int i = 0; i < PS3_BTNIMG_COUNT; i++)
         if (kImages[i].fnv == hsh && kImages[i].size == w && kImages[i].fmt == f) {
             static uint32_t logged;

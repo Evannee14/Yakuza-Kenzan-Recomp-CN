@@ -16,6 +16,7 @@ mod import;
 mod lang;
 mod i18n;
 mod verify;
+mod oldcopy;
 
 use art::*;
 use i18n::tr;
@@ -88,6 +89,10 @@ struct App {
     near: Vec<PathBuf>,
     /// the Install tab's choice: the English translation, the Chinese one, or the Japanese original only
     inst_lang: lang::Lang,
+    /// (2026-12-25) the folder the game is installed in (install.rs install_dir; the port's folder by default)
+    install_dir: String,
+    /// the copies earlier installs kept (game.old-…), offered for deletion
+    old: oldcopy::OldCopies,
     /// a language job (convert / add the translation) and the language to switch to after it
     lang_job: Option<install::Shared>,
     lang_after: Option<lang::Lang>,
@@ -197,6 +202,8 @@ impl App {
             upd_job: None,
             near: vec![],
             inst_lang: lang::Lang::En,
+            install_dir: String::new(),
+            old: Default::default(),
             lang_job: None,
             lang_after: None,
             lang_ask: None,
@@ -535,6 +542,9 @@ impl eframe::App for App {
             j.poll();
         }
         poll_verify(self);
+        if let Some(m) = self.old.poll(&self.root) {
+            self.flash(&m);
+        }
         self.update_window(ctx);
         // the embers move: ~30 redraws a second while the window is shown
         ctx.request_repaint_after(Duration::from_millis(33));
@@ -1131,6 +1141,7 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
             ui.label(RichText::new(tr("The game is already installed. Installing again keeps the current copy as game.old-….")).color(MUTED).size(14.0));
         }
     });
+    old_copies_card(ui, app);
     // already installed by an earlier version of the port: use it instead of installing again
     if !app.st_game.ok {
         section(ui, "Already installed?");
@@ -1212,6 +1223,31 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
             ui.hyperlink_to(RichText::new(tr(format!("{CN_TRANSLATOR} (bilibili)"))).size(13.0), CN_TRANSLATOR_URL);
             ui.hyperlink_to(RichText::new(tr("project page")).size(13.0), CN_PROJECT_URL);
         });
+        ui.add_space(8.0);
+        if app.install_dir.is_empty() {
+            app.install_dir = install::install_dir(&app.root).display().to_string();
+        }
+        ui.label(RichText::new(tr("Install folder")).font(title(17.0)));
+        ui.label(RichText::new(tr("Where the game goes, in folders named game and translation: another drive or an SD card works. \
+            Saves and settings stay in the port's own folder.")).color(MUTED).size(14.0));
+        ui.horizontal(|ui| {
+            ui.add_enabled(!running, egui::TextEdit::singleline(&mut app.install_dir)
+                .desired_width((ui.available_width() - 200.0).max(160.0)));
+            if ui.add_enabled(!running, egui::Button::new(tr("Folder…"))).clicked() {
+                if let Some(f) = rfd::FileDialog::new().pick_folder() {
+                    app.install_dir = f.display().to_string();
+                }
+            }
+            if ui.add_enabled(!running, egui::Button::new(tr("Default"))).clicked() {
+                app.install_dir = app.root.display().to_string();
+            }
+        });
+        let cur = crate::import::game_dir(&app.root);
+        if cur.join("PS3_GAME").is_dir() {
+            ui.label(RichText::new(tr(format!("Installed now in {}. Installing again moves nothing: it extracts the game \
+                anew into the folder above, and the current copy is kept as game.old-… until you delete it.", cur.display())))
+                .color(MUTED).size(13.0));
+        }
     });
     ui.add_space(12.0);
     let tr_path = match app.inst_lang {
@@ -1233,8 +1269,10 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
                 lang::Lang::Cn => Some(install::Tr::Cn(PathBuf::from(app.cn_path.trim()))),
                 lang::Lang::Jp => None,
             };
+            let dest = if app.install_dir.trim().is_empty() { root.clone() } else { PathBuf::from(app.install_dir.trim()) };
+            install::set_install_dir(&root, &dest);
             let job = shared.clone();
-            std::thread::spawn(move || install::run(root, disc, tr, job));
+            std::thread::spawn(move || install::run(root, dest, disc, tr, job));
             app.job = Some(shared);
             app.verify_after_install = true;   /* the files checked as soon as it ends well */
             app.shaders_after_verify = true;   /* then the shaders compiled, when the files are good */
@@ -1266,6 +1304,64 @@ fn install_tab(ui: &mut egui::Ui, app: &mut App) {
 }
 
 /// Start the shader step (shaders.rs), unless the game or a step already runs.
+fn old_copies_card(ui: &mut egui::Ui, app: &mut App) {
+    if app.old.found.is_empty() && !app.old.deleting() {
+        return;
+    }
+    let busy = app.job.as_ref().map(|j| j.lock().map(|g| !g.done).unwrap_or(false)).unwrap_or(false)
+        || verify_running(app)
+        || app.shader_job.as_ref().map(|j| j.running()).unwrap_or(false);
+    let checked = matches!(verify::last_result(&app.root), Some((true, _)));
+    let current_good = checked && app.st_game.ok;
+    /* (2026-12-19) shown whenever there are copies, not only after a passing check: a player who installed
+     * four ISOs that were still encrypted never passed it and ended with 90 GB of copies he never saw */
+    if !app.old.deleting() && busy {
+        return;
+    }
+    section(ui, "Previous copies of the game");
+    card(ui, |ui| {
+        if app.old.deleting() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tr("Deleting the previous copy…")).color(TEXT).size(15.0));
+            });
+            return;
+        }
+        let total = oldcopy::gb(app.old.total());
+        for (p, n) in &app.old.found {
+            ui.label(RichText::new(format!("{} ({})", p.display(), oldcopy::gb(*n))).color(TEXT).size(14.5));
+        }
+        if current_good {
+            ui.label(RichText::new(tr("Kept by the reinstall. The new copy passed the file check, so these are no longer used."))
+                .color(MUTED).size(13.5));
+        } else {
+            ui.label(RichText::new(tr("Kept by earlier installs. The game installed now has not passed the file check, so one of \
+                these may be the copy that worked. Delete them if you are going to install again from a decrypted ISO."))
+                .color(BAD).size(13.5));
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if !app.old.confirm {
+                if ui.button(tr(format!("Delete it ({total})"))).clicked() {
+                    app.old.confirm = true;
+                }
+            } else {
+                if ui.button(RichText::new(tr(format!("Delete {total} for good"))).color(BAD)).clicked() {
+                    app.old.start_delete();
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    app.old.confirm = false;
+                }
+                ui.label(RichText::new(tr("Your saves and settings are not in it.")).color(MUTED).size(13.5));
+            }
+        });
+    });
+}
+
+fn verify_running(app: &App) -> bool {
+    app.verify_job.as_ref().map(|j| j.lock().map(|g| !g.done).unwrap_or(false)).unwrap_or(false)
+}
+
 fn start_shaders(app: &mut App) {
     if app.game.is_some() || app.shader_job.as_ref().map(|j| j.running()).unwrap_or(false) {
         return;
@@ -1703,7 +1799,7 @@ fn main() -> eframe::Result {
             let f = PathBuf::from(&a[3]);
             if a.len() == 5 { install::Tr::Cn(f) } else { install::Tr::En(f) }
         });
-        let t = std::thread::spawn(move || install::run(root, PathBuf::from(&a[2]), tr, job));
+        let t = std::thread::spawn(move || install::run(root.clone(), install::install_dir(&root), PathBuf::from(&a[2]), tr, job));
         let mut last = String::new();
         while !t.is_finished() {
             std::thread::sleep(Duration::from_millis(500));

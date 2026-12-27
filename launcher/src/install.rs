@@ -283,8 +283,9 @@ pub enum Tr {
 
 /// The whole install, on its own thread; `p` carries the progress back to the window.
 /// `tr` None: the Japanese original, no translation.
-pub fn run(root: PathBuf, disc: PathBuf, tr: Option<Tr>, p: Shared) {
-    let r = install(&root, &disc, tr.as_ref(), &p);
+/// `dest`: the folder chosen for the game (game/ and translation/ go in it), or the port's own folder.
+pub fn run(root: PathBuf, dest: PathBuf, disc: PathBuf, tr: Option<Tr>, p: Shared) {
+    let r = install(&root, &dest, &disc, tr.as_ref(), &p);
     save_log(&root, &p, r.as_ref().err());
     if let Ok(mut g) = p.lock() {
         g.done = true;
@@ -521,7 +522,7 @@ fn pick_translation_eboot(usrdir: &Path, p: &Shared) -> Result<Vec<u8>, String> 
     }
     Err(format!(
         "none of the translation's executables is the one this port runs: {}. Use the original patch \
-         archive (Ryu ga Gotoku Kenzan! translation patch 15)",
+         archive (Ryu ga Gotoku Kenzan! translation patch, version 15 or later)",
         seen.join(", ")
     ))
 }
@@ -547,6 +548,11 @@ fn move_aside(old: &Path, p: &Shared) -> Result<(), String> {
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             let name = old.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            // (2026-12-25) never onto an earlier copy (two reinstalls in the same second)
+            let mut secs = secs;
+            while old.with_file_name(format!("{name}.old-{secs}")).exists() {
+                secs += 1;
+            }
             let to = old.with_file_name(format!("{name}.old-{secs}"));
             fs::rename(old, &to).map_err(|e| e.to_string())?;
             note(p, format!("The previous {name} was kept at {}", to.display()));
@@ -555,11 +561,36 @@ fn move_aside(old: &Path, p: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-fn install(root: &Path, disc: &Path, tr: Option<&Tr>, p: &Shared) -> Result<(), String> {
-    let stage = root.join("game.installing");
+/// The folder the player chose for the game (install_dir.txt), else the port's own folder.
+/// (2026-12-25) A Steam Deck player wanted the game on the SD card: on Linux the port's folder is
+/// ~/.local/share/kenzan-port, on the internal drive, wherever the AppImage is.
+pub fn install_dir(root: &Path) -> PathBuf {
+    fs::read_to_string(root.join("install_dir.txt"))
+        .ok()
+        .map(|t| PathBuf::from(t.trim()))
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+/// Remembers the chosen folder (the port's own folder = no file).
+pub fn set_install_dir(root: &Path, dir: &Path) {
+    if fs::canonicalize(dir).ok() == fs::canonicalize(root).ok() {
+        let _ = fs::remove_file(root.join("install_dir.txt"));
+    } else {
+        let _ = fs::write(root.join("install_dir.txt"), dir.display().to_string());
+    }
+}
+
+fn install(root: &Path, dest: &Path, disc: &Path, tr: Option<&Tr>, p: &Shared) -> Result<(), String> {
+    // the game goes to dest/game and the translation beside it (lang::translation_dir: the game's
+    // folder's sibling); the port's folder keeps the saves, settings, logs and, when dest is elsewhere,
+    // game_location.txt naming the game (import::game_dir, which every reader of the game goes through)
+    fs::create_dir_all(dest).map_err(|e| format!("the install folder {}: {e}", dest.display()))?;
+    let here = fs::canonicalize(dest).ok() == fs::canonicalize(root).ok();
+    let stage = dest.join("game.installing");
     let patch_tmp = root.join("patch.installing");
-    let tr_stage = root.join("translation.installing");
-    let cn_stage = root.join("translation-cn.installing");
+    let tr_stage = dest.join("translation.installing");
+    let cn_stage = dest.join("translation-cn.installing");
     let patch = match tr {
         Some(Tr::En(f)) | Some(Tr::Cn(f)) => Some(f.as_path()),
         None => None,
@@ -584,7 +615,7 @@ fn install(root: &Path, disc: &Path, tr: Option<&Tr>, p: &Shared) -> Result<(), 
         }
     }
     if !disc_is_dir {
-        let free = fs4::available_space(root).map_err(|e| e.to_string())?;
+        let free = fs4::available_space(dest).map_err(|e| e.to_string())?;
         note(p, format!("Free space: {:.1} GB", free as f64 / 1e9));
         if free < NEED_BYTES {
             return Err(format!(
@@ -639,20 +670,51 @@ fn install(root: &Path, disc: &Path, tr: Option<&Tr>, p: &Shared) -> Result<(), 
 
     // 3. into place
     set(p, "Finishing…", 0.97);
-    move_aside(&root.join("game"), p)?;
-    fs::rename(&stage, root.join("game")).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(root.join("game_location.txt"));   // a game used from elsewhere until now
+    // the game installed until now (here or where game_location.txt points) is kept as game.old-<secs>
+    // beside itself (a rename, never a copy), listed for deletion (oldcopy.rs); so is a game already in
+    // dest/game. Its translation goes with it when a new one comes.
+    let before = crate::import::game_dir(root);
+    let before_tr = crate::lang::translation_dir(root);
+    let before_cn = crate::lang::chinese_dir(root);
+    if before.join("PS3_GAME").is_dir() || fs::symlink_metadata(&before).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        move_aside(&before, p)?;
+        if let Some(d) = before.parent() {
+            crate::oldcopy::remember_dir(root, d);
+        }
+    }
+    if before != dest.join("game") {
+        move_aside(&dest.join("game"), p)?;
+        crate::oldcopy::remember_dir(root, dest);
+    }
+    fs::rename(&stage, dest.join("game")).map_err(|e| e.to_string())?;
+    if here {
+        let _ = fs::remove_file(root.join("game_location.txt"));
+    } else {
+        fs::write(root.join("game_location.txt"), dest.join("game").display().to_string()).map_err(|e| e.to_string())?;
+        note(p, format!("Game installed in {}", dest.join("game").display()));
+    }
+    // each translation: a new one takes the place of the one installed until now (kept aside); one that
+    // is not being installed follows the game into another folder (a rename on the same drive; on another
+    // one it stays, and Home offers to add it again)
+    let layers = [
+        ("translation", &before_tr, matches!(tr, Some(Tr::En(_))).then_some(&tr_stage)),
+        ("translation-cn", &before_cn, matches!(tr, Some(Tr::Cn(_))).then_some(&cn_stage)),
+    ];
+    for (name, old, new) in layers {
+        let to = dest.join(name);
+        if let Some(new) = new {
+            if *old != to {
+                move_aside(old, p)?;
+            }
+            move_aside(&to, p)?;
+            fs::rename(new, &to).map_err(|e| e.to_string())?;
+        } else if old.is_dir() && *old != to && !to.exists() {
+            let _ = fs::rename(old, &to);
+        }
+    }
     let lang = match tr {
-        Some(Tr::En(_)) => {
-            move_aside(&root.join("translation"), p)?;
-            fs::rename(&tr_stage, root.join("translation")).map_err(|e| e.to_string())?;
-            crate::lang::Lang::En
-        }
-        Some(Tr::Cn(_)) => {
-            move_aside(&root.join("translation-cn"), p)?;
-            fs::rename(&cn_stage, root.join("translation-cn")).map_err(|e| e.to_string())?;
-            crate::lang::Lang::Cn
-        }
+        Some(Tr::En(_)) => crate::lang::Lang::En,
+        Some(Tr::Cn(_)) => crate::lang::Lang::Cn,
         None => crate::lang::Lang::Jp,
     };
     let _ = crate::lang::set(root, lang);

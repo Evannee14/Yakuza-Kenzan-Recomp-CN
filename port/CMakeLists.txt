@@ -127,13 +127,16 @@ else()
     target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
-# app.rc carries the icon, the version block and the manifest, and needs a
-# resource compiler. Listing it as a source on a host that has none is not a
-# link error, it is a "no rule to make" for a file nothing can consume.
+# app.rc carries the icon and the version block (never the manifest: that is a
+# duplicate resource), and needs a resource compiler. Listing it as a source on a
+# host that has none is not a link error, it is a "no rule to make" for a file
+# nothing can consume.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/app.rc")
     target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app.rc")
 endif()
-# the UTF-8 code page manifest (a folder with an accent): CMake hands a .manifest source to the linker (/MANIFESTINPUT)
+# kenzan.manifest: the UTF-8 code page (a folder with an accent), long paths and DPI awareness (a scaled screen gets
+# the game at full resolution). CMake hands a .manifest source to the linker (/MANIFESTINPUT), which merges it into
+# the exe's manifest; one file, so the settings stay in one windowsSettings block.
 if(WIN32)
     target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/kenzan.manifest")
 endif()

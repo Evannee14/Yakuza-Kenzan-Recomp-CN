@@ -7,6 +7,11 @@
 //!
 //! The game folder may hold the disc's files with the translation beside it (V1.0.2+: translation/USRDIR)
 //! or, in installs made before that, the translated files merged in: either version is accepted there.
+//!
+//! (2026-12-25) The translation's own files are not checked any more: the patch keeps changing a few of them
+//! (patch 17 changed 8, same sizes, and its players were told to reinstall it) while the game runs with any
+//! version. Only the disc's files are checked; in an old merged install, a file the translation replaces is
+//! only checked to be there.
 
 use crate::install::Shared;
 use std::fs;
@@ -122,12 +127,12 @@ pub fn run(data: PathBuf, p: Shared) {
     let game = crate::import::game_dir(&data);
     let usr = game.join("PS3_GAME/USRDIR");
     let tr = crate::lang::translation_dir(&data).join("USRDIR");
-    let layer = tr.is_dir();
+    // (the Chinese translation too is always beside the disc's own files, never merged into them)
+    let layer = tr.is_dir() || crate::lang::has_chinese(&data);
     let list = entries();
     let total: u64 = list.iter().map(|e| e.size_jp.max(e.size_en.unwrap_or(0))).sum::<u64>().max(1);
     let mut read = 0u64;
     let mut bad: Vec<String> = Vec::new();
-    let mut bad_tr: Vec<String> = Vec::new();
     set(&p, "Checking the game files…", 0.0);
     note(&p, format!("{} files to check ({:.1} GB)", list.len(), total as f64 / 1e9));
     let mut last = std::time::Instant::now();
@@ -143,8 +148,10 @@ pub fn run(data: PathBuf, p: Shared) {
         };
         // the game folder's copy: the disc's file, or (an older install) the translated one
         let f = find_ci(&usr, e.rel);
+        let merged_tr = !layer && e.sha_en.is_some();   // an old install's translated file: any version
         match fs::metadata(&f) {
             Err(_) => bad.push(format!("missing: {}", e.rel)),
+            Ok(_) if merged_tr => {}
             Ok(m) => {
                 let size_ok = m.len() == e.size_jp || Some(m.len()) == e.size_en;
                 if !size_ok {
@@ -158,39 +165,17 @@ pub fn run(data: PathBuf, p: Shared) {
                 }
             }
         }
-        // the translation's copy, beside the game (V1.0.2+)
-        if layer {
-            if let (Some(se), Some(_)) = (e.size_en, e.sha_en) {
-                let t = find_ci(&tr, e.rel);
-                match fs::metadata(&t) {
-                    Err(_) => bad_tr.push(format!("missing from the translation: {}", e.rel)),
-                    Ok(m) if m.len() != se => bad_tr.push(format!("damaged in the translation (size): {}", e.rel)),
-                    Ok(_) => match sha16(&t, &mut tick) {
-                        Some(h) if e.en_ok(&h) => {}
-                        Some(h) => bad_tr.push(format!("damaged in the translation (wrong contents, {h}): {}", e.rel)),
-                        None => bad_tr.push(format!("unreadable in the translation: {}", e.rel)),
-                    },
-                }
-            }
-        }
         if i % 200 == 0 {
             if let Ok(mut g) = p.lock() {
                 g.step = format!("Checking the game files… {} of {}", i, list.len());
             }
         }
     }
-    // the disc's files and the translation's are told apart: a bad translation file is fixed by
-    // installing the translation again, not by extracting the disc again
-    let summary = match (bad.len(), bad_tr.len()) {
-        (0, 0) => format!("All {} game files are intact.", list.len()),
-        (0, t) => format!("{t} damaged or missing translation file(s): install the translation patch again."),
-        (g, 0) => format!("{g} damaged or missing game file(s): extract the game again from your disc/ISO and reinstall."),
-        (g, t) => format!(
-            "{g} damaged or missing game file(s) and {t} translation file(s): extract the game again from \
-             your disc/ISO and reinstall it with the translation patch."
-        ),
+    let summary = if bad.is_empty() {
+        format!("All {} game files are intact.", list.len())
+    } else {
+        format!("{} damaged or missing game file(s): extract the game again from your disc/ISO and reinstall.", bad.len())
     };
-    bad.append(&mut bad_tr);
     for b in bad.iter().take(30) {
         note(&p, b.clone());
     }
