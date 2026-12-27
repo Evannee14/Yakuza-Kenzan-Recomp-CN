@@ -309,6 +309,7 @@ typedef struct {
     u32 wb_stamp;        /* stamp at the last write-back into guest memory */
     u8  kq;              /* PS3RECOMP_FX_RES: the backend image is w*kq/4 x h*kq/4 (0 or 4: w x h) */
     u8  keep;            /* (fx12) PS3RECOMP_FX_GLOW: made at w x h whatever the internal resolution */
+    u32 bound_frame;     /* (Kenzan) the last frame that bound it as a target */
 } eng_surface;
 static u32 s_surf_clock;
 
@@ -1430,7 +1431,7 @@ static u32 eng_surface_get_kq(u32 location, u32 offset, u32 want_w, u32 want_h,
                 g.surfaces[i].offset == offset && g.surfaces[i].w == want_w &&
                 g.surfaces[i].h == want_h && g.surfaces[i].fmt == want_fmt &&
                 (g.surfaces[i].kq ? g.surfaces[i].kq : 4u) == want_kq && g.surfaces[i].keep == want_keep) {
-                g.surfaces[i].stamp = ++s_surf_clock;
+                g.surfaces[i].stamp = ++s_surf_clock; g.surfaces[i].bound_frame = g.frames;
                 dl_note_bump(i);
                 return i;
             }
@@ -1446,7 +1447,7 @@ static u32 eng_surface_get_kq(u32 location, u32 offset, u32 want_w, u32 want_h,
             g.surfaces[i].h == want_h && g.surfaces[i].fmt == want_fmt) {
             if ((g.surfaces[i].kq ? g.surfaces[i].kq : 4u) != want_kq ||
                 g.surfaces[i].keep != want_keep) { reuse = i; break; }   /* PS3RECOMP_FX_RES / (fx12) _FX_GLOW changed */
-            g.surfaces[i].stamp = ++s_surf_clock;
+            g.surfaces[i].stamp = ++s_surf_clock; g.surfaces[i].bound_frame = g.frames;
             dl_note_bump(i);
             if (memo_on) memo[memo_i++ & 3u] = i;
             return i;
@@ -1503,7 +1504,7 @@ static u32 eng_surface_get_kq(u32 location, u32 offset, u32 want_w, u32 want_h,
     s->kq = (u8)want_kq;
     s->keep = (u8)want_keep;
     s->handle = handle;
-    s->stamp = ++s_surf_clock;
+    s->stamp = ++s_surf_clock; s->bound_frame = g.frames;
     dl_note_bump(slot);
     s->wb_stamp = 0;
     if (slot == g.n_surfaces) g.n_surfaces++;
@@ -6954,6 +6955,23 @@ static u32 sink_bind_textures(const u32* target_slots, u32 n_targets,
         }
         if (own_hit && sampled >= 0 && !(g.surfaces[sampled].w == t.width && g.surfaces[sampled].h == t.height))
             sampled = -1;   /* only a stale alias of the target being written */
+        /* (Kenzan) A target smaller than the texture that no recent frame drew into: the title has
+         * reused its memory. Ryu ga Gotoku Kenzan! decodes its films (.sfd) into a 1280x720 picture
+         * where the streets keep a 512x512 target, so every film after gameplay (the chapter 4 gate,
+         * the title loop after "return to title") showed that target, a flat orange with a green
+         * border, until it ended. PS3RECOMP_ENG_SURF_REUSED=0: as before. */
+        if (sampled >= 0 && (t.width > g.surfaces[sampled].w || t.height > g.surfaces[sampled].h) &&
+            t.width * t.height > g.surfaces[sampled].w * g.surfaces[sampled].h) {
+            static int on = -1; if (on < 0) { const char* e = getenv("PS3RECOMP_ENG_SURF_REUSED"); on = !(e && *e == '0'); }
+            s_tex_volatile = 1;   /* the answer changes with the target's age */
+            if (on && g.frames - g.surfaces[sampled].bound_frame > 4u) {
+                static u32 said;
+                if (said++ < 4) fprintf(stderr, "[rsx engine] unit %u: %ux%u texture at %u:0x%08X read from memory, not the %ux%u target last drawn %u frames ago\n",
+                                        u, t.width, t.height, t.location, t.offset, g.surfaces[sampled].w, g.surfaces[sampled].h,
+                                        g.frames - g.surfaces[sampled].bound_frame);
+                sampled = -1;
+            }
+        }
         /* A read-modify-write pass samples the very target it draws into;
          * bind a copy taken just before this draw instead of guest memory,
          * which never sees GPU-rendered pixels. */
