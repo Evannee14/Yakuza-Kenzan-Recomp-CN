@@ -140,13 +140,18 @@ pub fn import(sel: &Path, data: &Path) -> Result<String, String> {
     }
     let _ = fs::remove_dir_all(&here); // an empty or broken leftover (checked above: no PS3_GAME)
     let _ = fs::remove_file(data.join("game_location.txt"));
-    // the translation layer lives beside its game (lang.rs): it moves with it
-    let tr_old = game.parent().map(|p| p.join("translation"));
+    // the translation layers live beside their game (lang.rs): they move with it
+    let beside = game.parent().map(|p| p.to_path_buf());
     match fs::rename(&game, &here) {
         Ok(()) => {
-            if let Some(t) = tr_old.filter(|t| t.join("USRDIR/EBOOT.elf").is_file()) {
-                if !data.join("translation").exists() && fs::rename(&t, data.join("translation")).is_ok() {
-                    done.push("translation".into());
+            // (folder, the file a complete one has, what the message calls it)
+            for (name, mark, what) in [
+                ("translation", "USRDIR/EBOOT.elf", "translation"),
+                ("translation-cn", "patch.txt", "Chinese translation"),
+            ] {
+                let Some(t) = beside.as_ref().map(|b| b.join(name)).filter(|t| t.join(mark).is_file()) else { continue };
+                if !data.join(name).exists() && fs::rename(&t, data.join(name)).is_ok() {
+                    done.push(what.into());
                 }
             }
             if let Some(port) = &port {
@@ -177,6 +182,10 @@ mod tests {
         fs::create_dir_all(old.join("work/gamedata/dev_hdd0/home/00000001/savedata/S1")).unwrap();
         fs::write(old.join("work/gamedata/dev_hdd0/home/00000001/savedata/S1/DATA.BIN"), b"save").unwrap();
         fs::write(old.join("kenzan.ini"), "fps=120\n").unwrap();
+        for (f, text) in [("translation/USRDIR/EBOOT.elf", "en"), ("translation-cn/USRDIR/bin/x.par", "cn"), ("translation-cn/patch.txt", "Chinese translation patch 1.8\n")] {
+            fs::create_dir_all(old.join(f).parent().unwrap()).unwrap();
+            fs::write(old.join(f), text).unwrap();
+        }
         fs::create_dir_all(new.join("work")).unwrap();
         assert_eq!(find_near(&new), vec![old.clone()]);
         let m = import(&old, &new).unwrap();
@@ -185,6 +194,12 @@ mod tests {
         assert!(!old.join("game").exists());
         assert!(new.join("work/gamedata/dev_hdd0/home/00000001/savedata/S1/DATA.BIN").is_file());
         assert_eq!(fs::read_to_string(new.join("kenzan.ini")).unwrap(), "fps=120\n");
+        // both translations came along, whole
+        assert!(crate::lang::has_translation(&new) && crate::lang::has_chinese(&new));
+        assert_eq!(crate::lang::chinese_version(&new).as_deref(), Some("1.8"));
+        assert!(new.join("translation-cn/USRDIR/bin/x.par").is_file());
+        assert!(!old.join("translation").exists() && !old.join("translation-cn").exists());
+        assert!(m.contains("Chinese translation"));
         assert_eq!(game_dir(&old), new.join("game"));
         assert!(import(&old, &new).is_err());   // nothing left to bring in
         fs::remove_dir_all(&t).unwrap();
